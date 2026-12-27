@@ -27,7 +27,7 @@ public partial class SoundPickerWindow : Window
 
         if (OperatingSystem.IsLinux())
         {
-            SystemDecorations = SystemDecorations.None;
+            WindowDecorations = WindowDecorations.None;
             TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
         }
         Deactivated += OnWindowDeactivated;

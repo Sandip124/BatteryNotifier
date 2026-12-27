@@ -31,7 +31,7 @@ public class BatteryMonitorServiceTests
         var last = MakeStatus(86);
         var current = MakeStatus(85);
 
-        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, 25, 96, forceCheck: false);
+        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, forceCheck: false);
 
         Assert.True(result.ShouldUpdateUI, "1% drop should trigger UI update");
     }
@@ -42,7 +42,7 @@ public class BatteryMonitorServiceTests
         var last = MakeStatus(50);
         var current = MakeStatus(51);
 
-        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, 25, 96, forceCheck: false);
+        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, forceCheck: false);
 
         Assert.True(result.ShouldUpdateUI);
     }
@@ -53,7 +53,7 @@ public class BatteryMonitorServiceTests
         var last = MakeStatus(86);
         var current = MakeStatus(86);
 
-        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, 25, 96, forceCheck: false);
+        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, forceCheck: false);
 
         Assert.False(result.ShouldUpdateUI, "No change = no UI update needed");
     }
@@ -69,7 +69,7 @@ public class BatteryMonitorServiceTests
         for (int level = 85; level >= 72; level--)
         {
             var current = MakeStatus(level, BatteryPowerLineStatus.Offline);
-            var result = BatteryMonitorService.EvaluateBatteryChange(last, current, 25, 96, forceCheck: false);
+            var result = BatteryMonitorService.EvaluateBatteryChange(last, current, forceCheck: false);
 
             Assert.True(result.ShouldUpdateUI, $"Drop to {level}% should update UI");
             Assert.False(result.ShouldFirePowerLineChanged, "Power line didn't change");
@@ -86,7 +86,7 @@ public class BatteryMonitorServiceTests
     {
         var current = MakeStatus(75);
 
-        var result = BatteryMonitorService.EvaluateBatteryChange(null, current, 25, 96, forceCheck: false);
+        var result = BatteryMonitorService.EvaluateBatteryChange(null, current, forceCheck: false);
 
         Assert.True(result.ShouldUpdateUI, "First check should always update UI");
     }
@@ -99,7 +99,7 @@ public class BatteryMonitorServiceTests
         var last = MakeStatus(86);
         var current = MakeStatus(86); // same level
 
-        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, 25, 96, forceCheck: true);
+        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, forceCheck: true);
 
         Assert.True(result.ShouldUpdateUI, "Force check should always update UI");
     }
@@ -112,7 +112,7 @@ public class BatteryMonitorServiceTests
         var last = MakeStatus(72, BatteryPowerLineStatus.Offline);
         var current = MakeStatus(72, BatteryPowerLineStatus.Online, BatteryChargeStatus.Charging);
 
-        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, 25, 96, forceCheck: false);
+        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, forceCheck: false);
 
         Assert.True(result.ShouldUpdateUI);
         Assert.True(result.ShouldFirePowerLineChanged);
@@ -124,7 +124,7 @@ public class BatteryMonitorServiceTests
         var last = MakeStatus(86, BatteryPowerLineStatus.Online, BatteryChargeStatus.Charging);
         var current = MakeStatus(86, BatteryPowerLineStatus.Offline);
 
-        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, 25, 96, forceCheck: false);
+        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, forceCheck: false);
 
         Assert.True(result.ShouldUpdateUI);
         Assert.True(result.ShouldFirePowerLineChanged);
@@ -136,7 +136,7 @@ public class BatteryMonitorServiceTests
         // First check has no previous state — should not fire PowerLineStatusChanged
         var current = MakeStatus(50, BatteryPowerLineStatus.Online, BatteryChargeStatus.Charging);
 
-        var result = BatteryMonitorService.EvaluateBatteryChange(null, current, 25, 96, forceCheck: false);
+        var result = BatteryMonitorService.EvaluateBatteryChange(null, current, forceCheck: false);
 
         Assert.True(result.ShouldUpdateUI);
         Assert.False(result.ShouldFirePowerLineChanged, "No previous state = no power line event");
@@ -150,7 +150,7 @@ public class BatteryMonitorServiceTests
         var last = MakeStatus(50, BatteryPowerLineStatus.Offline, BatteryChargeStatus.Low);
         var current = MakeStatus(25, BatteryPowerLineStatus.Offline, BatteryChargeStatus.Low);
 
-        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, lowThreshold: 25, fullThreshold: 96, forceCheck: false);
+        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, forceCheck: false);
 
         Assert.True(result.ShouldPublishNotification, "Level change should trigger notification evaluation");
     }
@@ -161,7 +161,7 @@ public class BatteryMonitorServiceTests
         var last = MakeStatus(96, BatteryPowerLineStatus.Offline, BatteryChargeStatus.High);
         var current = MakeStatus(96, BatteryPowerLineStatus.Online, BatteryChargeStatus.Charging);
 
-        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, lowThreshold: 25, fullThreshold: 96, forceCheck: false);
+        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, forceCheck: false);
 
         Assert.True(result.ShouldPublishNotification, "Power line change should trigger notification evaluation");
     }
@@ -172,7 +172,7 @@ public class BatteryMonitorServiceTests
         var last = MakeStatus(50, BatteryPowerLineStatus.Offline, BatteryChargeStatus.Low);
         var current = MakeStatus(50, BatteryPowerLineStatus.Offline, BatteryChargeStatus.Low);
 
-        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, 25, 96, forceCheck: false);
+        var result = BatteryMonitorService.EvaluateBatteryChange(last, current, forceCheck: false);
 
         Assert.False(result.ShouldPublishNotification, "No change should not trigger notification");
         Assert.False(result.ShouldUpdateUI, "No change should not trigger UI update");

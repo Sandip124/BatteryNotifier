@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Models;
 using BatteryNotifier.Core.Store;
@@ -83,12 +84,12 @@ public sealed class BatteryHistoryService : IDisposable
         }
     }
 
-    private void OnBatteryStatusChanged(object? sender, BatteryStatusEventArgs e)
+    private void OnBatteryStatusChanged(object? sender, EventArgs e)
     {
         RecordChargeReading();
     }
 
-    private void OnPowerLineStatusChanged(object? sender, BatteryStatusEventArgs e)
+    private void OnPowerLineStatusChanged(object? sender, EventArgs e)
     {
         // Force-record on charger plug/unplug regardless of throttle
         RecordChargeReading(bypassThrottle: true);
@@ -230,8 +231,8 @@ public sealed class BatteryHistoryService : IDisposable
 
     private void LoadFromDisk()
     {
-        _chargeHistory = LoadFile<List<ChargeHistoryEntry>>(ChargeHistoryPath) ?? [];
-        _wearHistory = LoadFile<List<WearHistoryEntry>>(WearHistoryPath) ?? [];
+        _chargeHistory = LoadFile(ChargeHistoryPath, BatteryHistoryJsonContext.Default.ListChargeHistoryEntry) ?? [];
+        _wearHistory = LoadFile(WearHistoryPath, BatteryHistoryJsonContext.Default.ListWearHistoryEntry) ?? [];
 
         // Set last-recording timestamps from loaded data to avoid duplicates
         if (_chargeHistory.Count > 0)
@@ -242,13 +243,13 @@ public sealed class BatteryHistoryService : IDisposable
         _lastChargeFlush = DateTimeOffset.UtcNow;
     }
 
-    private static T? LoadFile<T>(string path) where T : class
+    private static T? LoadFile<T>(string path, JsonTypeInfo<T> type) where T : class
     {
         try
         {
             if (!File.Exists(path)) return null;
             var json = File.ReadAllText(path);
-            return JsonSerializer.Deserialize<T>(json, BatteryHistoryJsonContext.Default.Options);
+            return JsonSerializer.Deserialize(json, type);
         }
         catch (Exception ex)
         {
@@ -264,7 +265,7 @@ public sealed class BatteryHistoryService : IDisposable
         {
             snapshot = [.. _chargeHistory];
         }
-        WriteFile(ChargeHistoryPath, snapshot);
+        WriteFile(ChargeHistoryPath, snapshot, BatteryHistoryJsonContext.Default.ListChargeHistoryEntry);
     }
 
     private void FlushWearToDisk()
@@ -274,10 +275,10 @@ public sealed class BatteryHistoryService : IDisposable
         {
             snapshot = [.. _wearHistory];
         }
-        WriteFile(WearHistoryPath, snapshot);
+        WriteFile(WearHistoryPath, snapshot, BatteryHistoryJsonContext.Default.ListWearHistoryEntry);
     }
 
-    private static void WriteFile<T>(string path, T data)
+    private static void WriteFile<T>(string path, T data, JsonTypeInfo<T> type)
     {
         try
         {
@@ -285,7 +286,7 @@ public sealed class BatteryHistoryService : IDisposable
             if (!Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
 
-            var json = JsonSerializer.Serialize(data, BatteryHistoryJsonContext.Default.Options);
+            var json = JsonSerializer.Serialize(data, type);
             var tmpPath = path + ".tmp";
             File.WriteAllText(tmpPath, json);
             File.Move(tmpPath, path, overwrite: true);
@@ -294,15 +295,6 @@ public sealed class BatteryHistoryService : IDisposable
         {
             Logger.Warning(ex, "Failed to write history to {Path}", path);
         }
-    }
-
-    /// <summary>
-    /// Forces an immediate flush of charge history to disk.
-    /// Called on app shutdown to avoid losing the last ~5min of data.
-    /// </summary>
-    public void Flush()
-    {
-        FlushChargeToDisk();
     }
 
     public void Dispose()

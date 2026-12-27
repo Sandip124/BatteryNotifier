@@ -2,20 +2,20 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reactive;
-using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using BatteryNotifier.Avalonia.Services;
 using BatteryNotifier.Core.Managers;
 using BatteryNotifier.Core.Services;
+using BatteryNotifier.Core.Utils;
 using ReactiveUI;
 namespace BatteryNotifier.Avalonia.ViewModels;
 
 public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
 {
     private readonly SoundManager _soundManager = new();
-    private readonly CompositeDisposable _disposables = new();
+    private readonly Debouncer _filterDelay = new();
     private readonly string? _currentSettingsValue;
     private List<SoundPickerGroup> _allGroups;
     private SoundPickerItem? _playingItem;
@@ -42,9 +42,12 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
             field = value;
             if (value != null) value.IsSelected = true;
             this.RaisePropertyChanged();
+            this.RaisePropertyChanged(nameof(CanSelect));
             this.RaisePropertyChanged(nameof(SelectButtonText));
         }
     }
+
+    public bool CanSelect => SelectedItem != null;
 
     /// <summary>Plain "Select" until a sound is clicked, then "Select '&lt;name&gt;'" (truncated).</summary>
     public string SelectButtonText => SelectedItem is { } item
@@ -59,7 +62,12 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
     public string? SearchText
     {
         get;
-        set => this.RaiseAndSetIfChanged(ref field, value);
+        set
+        {
+            if (field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
+            _filterDelay.Debounce(() => Dispatcher.UIThread.Post(() => ApplyFilter(SearchText)), 150);
+        }
     }
 
     public List<SoundPickerGroup> FilteredGroups
@@ -82,9 +90,7 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
         MarkCurrent();
         ApplyFilter(null);
 
-        var canSelect = this.WhenAnyValue(x => x.SelectedItem)
-            .Select(item => item != null);
-        SelectCommand = ReactiveCommand.Create(() => SelectedItem, canSelect);
+        SelectCommand = ReactiveCommand.Create(() => SelectedItem);
         CancelCommand = ReactiveCommand.Create(() => (SoundPickerItem?)null);
 
         ImportSoundCommand = ReactiveCommand.CreateFromTask(async () =>
@@ -123,13 +129,6 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
             MarkCurrent();
             ApplyFilter(SearchText);
         });
-
-        this.WhenAnyValue(x => x.SearchText)
-            .Skip(1)
-            .Throttle(TimeSpan.FromMilliseconds(150))
-            .ObserveOn(RxApp.MainThreadScheduler)
-            .Subscribe(ApplyFilter)
-            .DisposeWith(_disposables);
     }
 
     /// <summary>Flags the item matching the saved value as current (for the "Selected" badge).</summary>
@@ -276,7 +275,7 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
         _disposed = true;
         StopPreview();
         _soundManager.Dispose();
-        _disposables.Dispose();
+        _filterDelay.Dispose();
     }
 }
 

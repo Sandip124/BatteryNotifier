@@ -52,12 +52,6 @@
                     <SolidColorBrush x:Key="AppHeaderBackground" Color="#B0161616" />
                     <SolidColorBrush x:Key="AppWarningForeground" Color="#FF9800" />
                     <SolidColorBrush x:Key="AppWarningBackground" Color="#2EFF9800" />
-                    <LinearGradientBrush x:Key="NotificationCardBorder" StartPoint="0%,0%" EndPoint="0%,100%">
-                        <GradientStop Color="#45FFFFFF" Offset="0" />
-                        <GradientStop Color="#18FFFFFF" Offset="0.5" />
-                        <GradientStop Color="#08FFFFFF" Offset="1" />
-                    </LinearGradientBrush>
-                    <Color x:Key="NotificationAcrylicTint">#0C0C0C</Color>
 
                     <!-- Match Fluent TextBox / ComboBox to the app theme (subtle border, app colors) -->
                     <SolidColorBrush x:Key="TextControlBackground" Color="#161616" />
@@ -98,12 +92,6 @@
                     <SolidColorBrush x:Key="AppHeaderBackground" Color="#B0161616" />
                     <SolidColorBrush x:Key="AppWarningForeground" Color="#FF9800" />
                     <SolidColorBrush x:Key="AppWarningBackground" Color="#2EFF9800" />
-                    <LinearGradientBrush x:Key="NotificationCardBorder" StartPoint="0%,0%" EndPoint="0%,100%">
-                        <GradientStop Color="#45FFFFFF" Offset="0" />
-                        <GradientStop Color="#18FFFFFF" Offset="0.5" />
-                        <GradientStop Color="#08FFFFFF" Offset="1" />
-                    </LinearGradientBrush>
-                    <Color x:Key="NotificationAcrylicTint">#0C0C0C</Color>
 
                     <!-- Match Fluent TextBox / ComboBox to the app theme (subtle border, app colors) -->
                     <SolidColorBrush x:Key="TextControlBackground" Color="#161616" />
@@ -145,12 +133,6 @@
                     <!-- Darker amber + a solid pale tint (not a translucent overlay) so text stays readable on a light window background -->
                     <SolidColorBrush x:Key="AppWarningForeground" Color="#9A5300" />
                     <SolidColorBrush x:Key="AppWarningBackground" Color="#FFF3E0" />
-                    <LinearGradientBrush x:Key="NotificationCardBorder" StartPoint="0%,0%" EndPoint="0%,100%">
-                        <GradientStop Color="#30000000" Offset="0" />
-                        <GradientStop Color="#15000000" Offset="0.5" />
-                        <GradientStop Color="#25000000" Offset="1" />
-                    </LinearGradientBrush>
-                    <Color x:Key="NotificationAcrylicTint">#F5F5F5</Color>
 
                     <!-- Match Fluent TextBox / ComboBox to the app theme (subtle border, app colors) -->
                     <SolidColorBrush x:Key="TextControlBackground" Color="#FFFFFF" />

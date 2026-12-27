@@ -33,8 +33,11 @@ public sealed class BatteryMonitorService : IDisposable
 
     private int _actualPollMs = DefaultPollMs;
 
-    public event EventHandler<BatteryStatusEventArgs>? BatteryStatusChanged;
-    public event EventHandler<BatteryStatusEventArgs>? PowerLineStatusChanged;
+    /// <summary>Raised on any battery change; read the new state from <see cref="BatteryManagerStore"/>.</summary>
+    public event EventHandler? BatteryStatusChanged;
+
+    /// <summary>Raised on charger plug/unplug, just before <see cref="BatteryStatusChanged"/>.</summary>
+    public event EventHandler? PowerLineStatusChanged;
 
     private readonly ILogger _logger;
     private CancellationTokenSource? _cts;
@@ -191,10 +194,7 @@ public sealed class BatteryMonitorService : IDisposable
         BatteryChangeResult change;
         lock (_statusLock)
         {
-            var settings = AppSettings.Instance;
-            change = EvaluateBatteryChange(
-                _lastPowerStatus, currentStatus,
-                settings.LowBatteryNotificationValue, settings.FullBatteryNotificationValue, forceCheck);
+            change = EvaluateBatteryChange(_lastPowerStatus, currentStatus, forceCheck);
         }
 
         UpdateBatteryManagerStore(currentStatus, change.CurrentLevel);
@@ -226,7 +226,7 @@ public sealed class BatteryMonitorService : IDisposable
         {
             _logger.Information("Power line state changed: {Status} (battery {Level}%)",
                 currentStatus.PowerLineStatus, change.CurrentLevel);
-            PowerLineStatusChanged?.Invoke(this, CreateBatteryEventArgs(currentStatus));
+            PowerLineStatusChanged?.Invoke(this, EventArgs.Empty);
         }
 
         if (change.ShouldPublishNotification)
@@ -235,7 +235,7 @@ public sealed class BatteryMonitorService : IDisposable
                 change.CurrentLevel, currentStatus.BatteryChargeStatus, currentStatus.PowerLineStatus);
         }
 
-        BatteryStatusChanged?.Invoke(this, CreateBatteryEventArgs(currentStatus));
+        BatteryStatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void ResetNotificationTrackers()
@@ -276,8 +276,6 @@ public sealed class BatteryMonitorService : IDisposable
         NotificationService.Instance.PublishNotification(new NotificationMessageEventArgs
         {
             Message = message,
-            Type = NotificationType.Global,
-            Duration = Constants.DefaultNotificationTimeout,
             Tag = alert.Id,
             Priority = DeterminePriority(currentLevel, currentStatus.BatteryChargeStatus)
         });
@@ -319,22 +317,6 @@ public sealed class BatteryMonitorService : IDisposable
         store.SetIsUnknown(chargeStatus == BatteryChargeStatus.Unknown);
     }
 
-    private static BatteryStatusEventArgs CreateBatteryEventArgs(BatteryInfo status)
-    {
-        var level = Percent(status);
-        var settings = AppSettings.Instance;
-        return new BatteryStatusEventArgs
-        {
-            BatteryLevel = level,
-            IsCharging = status.PowerLineStatus == BatteryPowerLineStatus.Online,
-            IsLowBattery = level <= settings.LowBatteryNotificationValue,
-            IsFullBattery = level >= settings.FullBatteryNotificationValue,
-            PowerLineStatus = status.PowerLineStatus,
-            BatteryChargeStatus = status.BatteryChargeStatus,
-            BatteryLifeRemaining = status.BatteryLifeRemaining
-        };
-    }
-
     private static bool ShouldSuppressNotifications(BatteryInfo status)
     {
         if (!OperatingSystem.IsMacOS()) return false;
@@ -361,30 +343,6 @@ public sealed class BatteryMonitorService : IDisposable
         }
     }
 
-    internal static bool HasExternalDisplay()
-    {
-        try
-        {
-            var output = ProcessRunner.Run("system_profiler", "SPDisplaysDataType");
-            if (string.IsNullOrWhiteSpace(output)) return false;
-
-            var lines = output.Split('\n');
-            int displayCount = lines.Count(l =>
-                l.TrimStart().StartsWith("Resolution:", StringComparison.OrdinalIgnoreCase));
-
-            if (displayCount == 0) return false;
-
-            bool hasBuiltIn = output.Contains("Built-in", StringComparison.OrdinalIgnoreCase)
-                           || output.Contains("Color LCD", StringComparison.OrdinalIgnoreCase);
-
-            return displayCount > 1 || (displayCount == 1 && !hasBuiltIn);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
     /// <summary>
     /// Triggers an immediate battery status check (e.g., when the window becomes visible).
     /// </summary>
@@ -395,8 +353,7 @@ public sealed class BatteryMonitorService : IDisposable
     /// Extracted for testability — the core decision logic of CheckBatteryAndPowerStatus.
     /// </summary>
     internal static BatteryChangeResult EvaluateBatteryChange(
-        BatteryInfo? lastStatus, BatteryInfo currentStatus,
-        int lowThreshold, int fullThreshold, bool forceCheck)
+        BatteryInfo? lastStatus, BatteryInfo currentStatus, bool forceCheck)
     {
         var currentLevel = Percent(currentStatus);
         var lastLevel = lastStatus != null ? Percent(lastStatus) : 0;
@@ -462,15 +419,4 @@ public sealed class BatteryMonitorService : IDisposable
         BatteryStatusChanged = null;
         PowerLineStatusChanged = null;
     }
-}
-
-public sealed class BatteryStatusEventArgs : EventArgs
-{
-    public int BatteryLevel { get; set; }
-    public bool IsCharging { get; set; }
-    public bool IsLowBattery { get; set; }
-    public bool IsFullBattery { get; set; }
-    public BatteryPowerLineStatus PowerLineStatus { get; set; }
-    public BatteryChargeStatus BatteryChargeStatus { get; set; }
-    public int BatteryLifeRemaining { get; set; }
 }

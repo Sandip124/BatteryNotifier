@@ -21,21 +21,18 @@ using Serilog;
 namespace BatteryNotifier.Avalonia.Services;
 
 /// <summary>
-/// Avalonia-native notification delivery: screen flash + persistent notification cards.
-/// Dismissing a notification stops sound, clears flash overlays, and closes cards.
+/// Avalonia-native notification delivery: screen flash + one persistent notification card.
+/// Dismissing the card stops sound and clears flash overlays. State is only touched on the UI thread.
 /// </summary>
 public sealed class NotificationDisplayService
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("NotificationDisplayService");
-    private readonly List<NotificationCard> _activeCards = new();
+    private NotificationCard? _card;
 
     private readonly List<ScreenFlashOverlay> _flashOverlays = new();
     private string? _flashScreenSignature;
     private IDisposable? _flashPoolTeardown;
     private static readonly TimeSpan FlashPoolIdle = TimeSpan.FromSeconds(60);
-    private readonly object _cardsLock = new();
-    private readonly object _overlaysLock = new();
-    private const int CardSpacing = 8;
     private const int CardMargin = 20;
 
     private NotificationManager? _notificationManager;
@@ -74,19 +71,9 @@ public sealed class NotificationDisplayService
 
         Logger.Information("Display configuration changed — refreshing notification/flash geometry");
 
-        lock (_cardsLock)
-        {
-            if (_activeCards.Count > 0)
-                PositionCards();
-        }
-        
+        PositionCard();
         if (_screens != null)
-        {
-            lock (_overlaysLock)
-            {
-                RefreshFlashPoolGeometry(_screens);
-            }
-        }
+            RefreshFlashPoolGeometry(_screens);
     }
 
     /// <summary>
@@ -96,8 +83,6 @@ public sealed class NotificationDisplayService
     /// </summary>
     public void DeliverNotification(NotificationMessageEventArgs notification)
     {
-        if (notification.Type == NotificationType.Inline) return;
-
         if (!Dispatcher.UIThread.CheckAccess())
         {
             Dispatcher.UIThread.Post(() => DeliverNotification(notification));
@@ -141,7 +126,7 @@ public sealed class NotificationDisplayService
 
         var level = (int)BatteryManagerStore.Instance.BatteryLifePercent;
         var color = DetermineColor(alert, level);
-        var title = alert?.Label ?? DetermineTitle(notification.Tag);
+        var title = alert?.Label ?? Constants.AppName;
 
         if (playSound && _notificationManager != null)
         {
@@ -176,7 +161,7 @@ public sealed class NotificationDisplayService
             }
         }
 
-        await _notificationManager!.EmitGlobalNotification(notification,
+        await _notificationManager!.PlayAlertSoundAsync(notification,
             onSoundStarted: () => Dispatcher.UIThread.Post(() => TriggerFlash(color, sequence))).ConfigureAwait(false);
     }
 
@@ -185,13 +170,6 @@ public sealed class NotificationDisplayService
         if (!AppSettings.Instance.ScreenFlashEnabled) return;
         ShowScreenFlash(color, sequence);
     }
-
-    private static string DetermineTitle(string? tag) => tag switch
-    {
-        Constants.LowBatteryTag => "Low Battery",
-        Constants.FullBatteryTag => "Full Battery",
-        _ => Constants.AppName
-    };
 
     private static Color DetermineColor(BatteryAlert? alert, int level)
     {
@@ -233,14 +211,8 @@ public sealed class NotificationDisplayService
             _flashPoolTeardown?.Dispose();   // in active use again — cancel any pending idle teardown
             _flashPoolTeardown = null;
 
-            List<ScreenFlashOverlay> overlays;
-            lock (_overlaysLock)
-            {
-                EnsureFlashPool(screens);
-                overlays = new List<ScreenFlashOverlay>(_flashOverlays);
-            }
-
-            foreach (var overlay in overlays)
+            EnsureFlashPool(screens);
+            foreach (var overlay in _flashOverlays)
             {
                 overlay.Show();                                  // no-op if already shown; reuses the pooled window
                 _ = overlay.FlashAsync(color, durationMs, sequence); // null sequence → default pulse
@@ -254,8 +226,7 @@ public sealed class NotificationDisplayService
 
     /// <summary>
     /// Lazily (re)builds the flash overlay pool to match the current screen layout. Overlays are
-    /// created once and kept for reuse; they're only recreated when screens change. Must be called
-    /// under <see cref="_overlaysLock"/>.
+    /// created once and kept for reuse; they're only recreated when screens change.
     /// </summary>
     private void EnsureFlashPool(Screens screens)
     {
@@ -327,7 +298,7 @@ public sealed class NotificationDisplayService
     {
         try
         {
-            DismissAllCards();
+            CloseCard();
 
             var card = new NotificationCard();
             var vm = new NotificationCardViewModel(
@@ -338,10 +309,9 @@ public sealed class NotificationDisplayService
             if (onClosed != null)
                 card.Closed += (_, _) => onClosed();
 
-            lock (_cardsLock) { _activeCards.Add(card); }
-
+            _card = card;
             card.SetAnchor(AppSettings.Instance.NotificationPosition);
-            PositionCards();
+            PositionCard();
             card.Show();
         }
         catch (Exception ex)
@@ -364,9 +334,8 @@ public sealed class NotificationDisplayService
         if (!string.IsNullOrEmpty(dismissalTag))
             AlertEvaluationService.Instance.RecordDismissal(dismissalTag, userInitiated);
 
-        lock (_cardsLock) { _activeCards.Remove(card); }
+        if (_card == card) _card = null;
         card.Close();
-        PositionCards();
 
         _notificationManager?.StopSound();
 
@@ -375,25 +344,13 @@ public sealed class NotificationDisplayService
         EfficiencyModeService.Instance.ReleaseNormalMode();
     }
 
-    private void DismissAllCards()
+    private void CloseCard()
     {
-        List<NotificationCard> cards;
-        lock (_cardsLock)
-        {
-            cards = new List<NotificationCard>(_activeCards);
-            _activeCards.Clear();
-        }
+        if (_card is not { } card) return;
 
-        foreach (var card in cards)
-        {
-            card.Close();
-            EfficiencyModeService.Instance.ReleaseNormalMode();
-        }
-    }
-
-    public void DismissCard(NotificationCard card)
-    {
-        DismissNotification(card);
+        _card = null;
+        card.Close();
+        EfficiencyModeService.Instance.ReleaseNormalMode();
     }
 
     public void DismissAll()
@@ -404,36 +361,16 @@ public sealed class NotificationDisplayService
             return;
         }
 
-        List<NotificationCard> cards;
-        lock (_cardsLock)
-        {
-            cards = new List<NotificationCard>(_activeCards);
-            _activeCards.Clear();
-        }
-
-        foreach (var card in cards)
-        {
-            card.Close();
-            EfficiencyModeService.Instance.ReleaseNormalMode();
-        }
-
+        CloseCard();
         _notificationManager?.StopSound();
         ClearOverlays();
     }
 
     private void ClearOverlays()
     {
-        List<ScreenFlashOverlay> overlays;
-        lock (_overlaysLock)
-        {
-            overlays = new List<ScreenFlashOverlay>(_flashOverlays);
-        }
-
-        foreach (var overlay in overlays)
-        {
+        foreach (var overlay in _flashOverlays)
             overlay.StopFlash();
-        }
-        
+
         _flashPoolTeardown?.Dispose();
         _flashPoolTeardown = DispatcherTimer.RunOnce(TeardownFlashPool, FlashPoolIdle);
     }
@@ -441,17 +378,15 @@ public sealed class NotificationDisplayService
     private void TeardownFlashPool()
     {
         _flashPoolTeardown = null;
-        lock (_overlaysLock)
-        {
-            foreach (var overlay in _flashOverlays)
-                overlay.Close();
-            _flashOverlays.Clear();
-            _flashScreenSignature = null;
-        }
+        foreach (var overlay in _flashOverlays)
+            overlay.Close();
+        _flashOverlays.Clear();
+        _flashScreenSignature = null;
     }
 
-    private void PositionCards()
+    private void PositionCard()
     {
+        if (_card == null) return;
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
             return;
 
@@ -460,21 +395,8 @@ public sealed class NotificationDisplayService
 
         var area = screen.WorkingArea;
         var scaling = SafeScaling(screen);
-        var position = AppSettings.Instance.NotificationPosition;
-        var margin = (int)Math.Round(CardMargin * scaling);
-        var spacing = (int)Math.Round(CardSpacing * scaling);
-
-        lock (_cardsLock)
-        {
-            var stackOffset = margin;
-
-            foreach (var card in _activeCards)
-            {
-                var cardSize = GetScaledCardSize(card, scaling);
-                card.Position = ComputeCardPosition(area, position, cardSize, margin, stackOffset);
-                stackOffset += cardSize.Height + spacing;
-            }
-        }
+        _card.Position = ComputeCardPosition(area, AppSettings.Instance.NotificationPosition,
+            GetScaledCardSize(_card, scaling), margin: (int)Math.Round(CardMargin * scaling));
     }
 
     private static PixelSize GetScaledCardSize(NotificationCard card, double scaling) => new(
@@ -482,9 +404,9 @@ public sealed class NotificationDisplayService
         (int)Math.Round(card.Height * scaling));
 
     private static PixelPoint ComputeCardPosition(PixelRect area, NotificationPosition position,
-        PixelSize cardSize, int margin, int stackOffset)
+        PixelSize cardSize, int margin)
     {
-        var (x, y) = ComputeUnclampedPosition(area, position, cardSize, margin, stackOffset);
+        var (x, y) = ComputeUnclampedPosition(area, position, cardSize, margin);
 
         x = ClampToRange(x, area.X, area.Width, cardSize.Width);
         y = ClampToRange(y, area.Y, area.Height, cardSize.Height);
@@ -493,7 +415,7 @@ public sealed class NotificationDisplayService
     }
 
     private static (int X, int Y) ComputeUnclampedPosition(PixelRect area, NotificationPosition position,
-        PixelSize cardSize, int margin, int stackOffset)
+        PixelSize cardSize, int margin)
     {
         var x = position switch
         {
@@ -506,8 +428,8 @@ public sealed class NotificationDisplayService
         };
 
         var y = IsBottomPosition(position)
-            ? area.Y + area.Height - cardSize.Height - stackOffset
-            : area.Y + stackOffset;
+            ? area.Y + area.Height - cardSize.Height - margin
+            : area.Y + margin;
 
         return (x, y);
     }

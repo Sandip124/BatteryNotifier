@@ -1,3 +1,4 @@
+using BatteryNotifier.Core.Utils;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -296,7 +297,7 @@ public sealed class BatteryInfoProvider
         // Parse "pmset -g batt" output:
         // Now drawing from 'AC Power'
         //  -InternalBattery-0 (id=...)	72%; charging; 1:23 remaining present: true
-        var output = RunProcess("pmset", "-g batt");
+        var output = ProcessRunner.Run("pmset", "-g", "batt");
         if (string.IsNullOrWhiteSpace(output))
             return info;
 
@@ -384,41 +385,6 @@ public sealed class BatteryInfoProvider
         {
             info.BatteryLifeRemaining = (hours * 3600) + (minutes * 60);
         }
-    }
-
-    private static string RunProcess(string fileName, string arguments)
-    {
-        try
-        {
-            using var process = new Process();
-            var psi = new ProcessStartInfo
-            {
-                FileName = Constants.ResolveCommand(fileName),
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            // Use ArgumentList for safe argument passing (no shell injection)
-            foreach (var arg in arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                psi.ArgumentList.Add(arg);
-            process.StartInfo = psi;
-            process.Start();
-            var output = process.StandardOutput.ReadToEnd();
-            if (!process.WaitForExit(Constants.ProcessTimeoutShortMs) && !process.HasExited)
-                process.Kill();
-            return output;
-        }
-        catch
-        {
-            return string.Empty;
-        }
-    }
-
-    public static bool HasBattery()
-    {
-        var info = GetBatteryInfo();
-        return info.BatteryChargeStatus != BatteryChargeStatus.NoSystemBattery &&
-               info.BatteryChargeStatus != BatteryChargeStatus.Unknown;
     }
 }
 

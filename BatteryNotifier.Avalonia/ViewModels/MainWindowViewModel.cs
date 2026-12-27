@@ -6,7 +6,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using BatteryNotifier.Avalonia.Models;
 using BatteryNotifier.Core;
@@ -26,13 +25,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext(nameof(MainWindowViewModel));
 
-    private const string FullBatteryAsset = "FullBattery.png";
-    private const string SufficientAsset = "Sufficient.png";
-    private const string LowBatteryAsset = "LowBattery.png";
-    
     private bool _disposed;
     private bool _isWindowVisible;
-    private bool _pendingRefresh;
     private CancellationTokenSource? _phraseCts;
     private bool _accessibilityChecked;
     private CancellationTokenSource? _dndCts;
@@ -42,7 +36,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     public MainWindowViewModel()
     {
         NavigateToSettingsCommand = ReactiveCommand.Create(NavigateToSettings);
-        HideWindowCommand = ReactiveCommand.Create(HideWindow);
         CheckForUpdatesCommand = ReactiveCommand.CreateFromTask(CheckForUpdates);
         ExitCommand = ReactiveCommand.Create(ExitApplication);
         DismissInlineNotificationCommand = ReactiveCommand.Create(DismissInlineNotification);
@@ -50,12 +43,9 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
         _inlineNotifications.StateChanged += OnInlineNotificationStateChanged;
 
-        SystemStateDetector.InitializeFocusMonitor();
-        
         try
         {
             BatteryMonitorService.Instance.BatteryStatusChanged += OnBatteryStatusChanged;
-            BatteryMonitorService.Instance.PowerLineStatusChanged += OnPowerLineStatusChanged;
         }
         catch (Exception ex)
         {
@@ -83,13 +73,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             try { BatteryMonitorService.Instance.ForceCheck(); }
             catch (Exception ex) { Logger.Debug(ex, "ForceCheck failed — battery monitoring unavailable"); }
 
-            if (_pendingRefresh)
-            {
-                _pendingRefresh = false;
-            }
             RefreshBatteryStatus();
 
-            RefreshDndStatus();
             StartDndMonitor();
 
             CheckAccessibilityPermission();
@@ -149,20 +134,11 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             : BatteryPhrases.BatteryPhrase(IsCharging);
     }
 
-    private void OnBatteryStatusChanged(object? sender, BatteryStatusEventArgs e)
+    private void OnBatteryStatusChanged(object? sender, EventArgs e)
     {
+        // A hidden window refreshes when it is next shown.
         if (_isWindowVisible)
             Dispatcher.UIThread.Post(RefreshBatteryStatus);
-        else
-            _pendingRefresh = true;
-    }
-
-    private void OnPowerLineStatusChanged(object? sender, BatteryStatusEventArgs e)
-    {
-        if (_isWindowVisible)
-            Dispatcher.UIThread.Post(RefreshBatteryStatus);
-        else
-            _pendingRefresh = true;
     }
 
     private void OnHealthUpdated(object? sender, BatteryHealthInfo info)
@@ -189,16 +165,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             : BatteryPhrases.BatteryPhrase(IsCharging);
 
         StatusLine = BatteryStatusText.BuildStatusLine(store);
-
-        var assetName = store.BatteryState switch
-        {
-            BatteryState.Full or BatteryState.Adequate => FullBatteryAsset,
-            BatteryState.Sufficient => SufficientAsset,
-            BatteryState.Low or BatteryState.Critical => LowBatteryAsset,
-            _ => SufficientAsset
-        };
-
-        BatteryImage = ResourceHelper.LoadBitmap(assetName);
     }
 
     // ── Properties ───────────────────────────────────────────────
@@ -226,12 +192,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         get;
         set => this.RaiseAndSetIfChanged(ref field, value);
     } = string.Empty;
-
-    public Bitmap? BatteryImage
-    {
-        get;
-        set => this.RaiseAndSetIfChanged(ref field, value);
-    }
 
     public string TimeRemaining
     {
@@ -305,7 +265,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     public ReactiveCommand<Unit, Unit> NavigateToSettingsCommand { get; }
-    public ReactiveCommand<Unit, Unit> HideWindowCommand { get; }
     public ReactiveCommand<Unit, Unit> CheckForUpdatesCommand { get; }
     public ReactiveCommand<Unit, Unit> ExitCommand { get; }
     public ReactiveCommand<Unit, Unit> DismissInlineNotificationCommand { get; }
@@ -426,60 +385,28 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         _dndCts = null;
     }
 
+    // On macOS a check is a few in-process calls. On Linux it runs external tools.
+    private static readonly TimeSpan DndCheckInterval = TimeSpan.FromSeconds(OperatingSystem.IsMacOS() ? 2 : 5);
+
     /// <summary>
-    /// Monitors DND state changes while the window is visible.
+    /// Tracks DND/fullscreen suppression off the UI thread while the window is visible.
     /// </summary>
     private async Task RunDndMonitorAsync(CancellationToken ct)
     {
         try
         {
-            var tickCount = 0;
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+            using var timer = new PeriodicTimer(DndCheckInterval);
+            do
             {
-                tickCount++;
-
-                // Fast path: Darwin notify fires instantly on pre-Tahoe macOS
-                if (SystemStateDetector.HasPendingFocusChange())
-                {
-                    RefreshDndStatus(ct);
-                    tickCount = 0;
-                    continue;
-                }
-
-                // Slow path: direct poll every 5s for Tahoe+ and non-macOS
-                if (tickCount >= 5)
-                {
-                    RefreshDndStatus(ct);
-                    tickCount = 0;
-                }
-            }
+                var active = await Task.Run(
+                    () => SystemStateDetector.GetSuppressionState().ShouldSuppressToast, ct).ConfigureAwait(false);
+                Dispatcher.UIThread.Post(() => ApplyDndState(active));
+            } while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false));
         }
         catch (OperationCanceledException)
         {
             // Window was hidden — expected
         }
-    }
-
-    /// <summary>
-    /// Recomputes DND/fullscreen suppression off the UI thread.
-    /// </summary>
-    private void RefreshDndStatus(CancellationToken ct = default)
-    {
-        Task.Run(() =>
-        {
-            bool active;
-            try
-            {
-                active = SystemStateDetector.GetSuppressionState().ShouldSuppressToast;
-            }
-            catch
-            {
-                active = false;
-            }
-
-            Dispatcher.UIThread.Post(() => ApplyDndState(active));
-        }, ct);
     }
 
     private void ApplyDndState(bool active)
@@ -528,15 +455,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     // ── Commands ─────────────────────────────────────────────────
-
-    private static void HideWindow()
-    {
-        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-        {
-            desktop.MainWindow?.Hide();
-            Services.MacOSDockIconHelper.HideDockIcon();
-        }
-    }
 
     private static void ExitApplication()
     {
@@ -642,11 +560,9 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         CurrentView?.Dispose();
         HealthDashboard.Dispose();
         BatteryMonitorService.Instance.BatteryStatusChanged -= OnBatteryStatusChanged;
-        BatteryMonitorService.Instance.PowerLineStatusChanged -= OnPowerLineStatusChanged;
         BatteryHealthService.Instance.HealthUpdated -= OnHealthUpdated;
         NotificationService.Instance.PausedChanged -= OnPausedChanged;
         _inlineNotifications.StateChanged -= OnInlineNotificationStateChanged;
-        SystemStateDetector.CleanupFocusMonitor();
         _disposed = true;
     }
 }

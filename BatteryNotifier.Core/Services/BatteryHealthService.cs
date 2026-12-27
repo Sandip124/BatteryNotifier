@@ -50,7 +50,7 @@ public sealed class BatteryHealthService : IDisposable
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
-            FetchAndPublish();
+            Refresh();
         }
         catch (OperationCanceledException) { return; }
         catch (Exception ex) { Logger.Warning(ex, "Initial health check failed"); }
@@ -62,19 +62,11 @@ public sealed class BatteryHealthService : IDisposable
             {
                 var interval = _activePolling ? ActiveInterval : BackgroundInterval;
                 await Task.Delay(interval, ct).ConfigureAwait(false);
-                FetchAndPublish();
+                Refresh();
             }
             catch (OperationCanceledException) { break; }
             catch (Exception ex) { Logger.Warning(ex, "Health poll failed"); }
         }
-    }
-
-    private void FetchAndPublish()
-    {
-        var info = FetchHealthInfo();
-        DetectCannotSustainLoad(info);
-        LatestHealth = info;
-        HealthUpdated?.Invoke(this, info);
     }
 
     public BatteryHealthInfo Refresh()

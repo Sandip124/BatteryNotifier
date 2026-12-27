@@ -159,18 +159,6 @@ public class CrashReporterSanitizationTests
     // ── Report Building ──────────────────────────────────────────────
 
     [Fact]
-    public void BuildManualReport_ContainsExpectedSections()
-    {
-        var report = CrashReporter.BuildManualReport();
-
-        Assert.Contains("Manual Log Report", report);
-        Assert.Contains("System Info", report);
-        Assert.Contains("Version:", report);
-        Assert.Contains("OS:", report);
-        Assert.Contains("Runtime:", report);
-    }
-
-    [Fact]
     public void BuildCrashReport_SanitizesCrashDetails()
     {
         var crashDetails = "Error at C:\\Users\\SecretUser\\project\\file.cs\n" +

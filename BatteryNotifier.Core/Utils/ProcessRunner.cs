@@ -28,13 +28,18 @@ internal static class ProcessRunner
             process.StartInfo = psi;
             process.Start();
 
-            var output = process.StandardOutput.ReadToEnd();
-            if (output.Length > Constants.MaxProcessOutputLength)
-                output = output[..Constants.MaxProcessOutputLength];
-
-            if (!process.WaitForExit(Constants.ProcessTimeoutMs) && !process.HasExited)
+            // Read asynchronously: a blocking read would wait on a hung process before any timeout applied.
+            var output = process.StandardOutput.ReadToEndAsync();
+            if (!output.Wait(Constants.ProcessTimeoutMs))
+            {
                 process.Kill();
-            return output;
+                Logger.Debug("Killed timed-out subprocess: {Command}", command);
+                return string.Empty;
+            }
+
+            return output.Result.Length > Constants.MaxProcessOutputLength
+                ? output.Result[..Constants.MaxProcessOutputLength]
+                : output.Result;
         }
         catch (Exception ex)
         {

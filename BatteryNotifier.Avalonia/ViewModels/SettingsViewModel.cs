@@ -1,13 +1,14 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Reactive;
-using System.Reactive.Disposables;
-using System.Reactive.Linq;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Models;
 using BatteryNotifier.Core.Services;
+using BatteryNotifier.Core.Utils;
 using ReactiveUI;
 using Serilog;
 
@@ -17,17 +18,7 @@ public sealed class SettingsViewModel : ViewModelBase, IDisposable
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("SettingsViewModel");
     private readonly AppSettings _settings = AppSettings.Instance;
-    private readonly CompositeDisposable _disposables = new();
-
-    private bool _isSystemTheme;
-    private bool _isLightTheme;
-    private bool _isDarkTheme;
-    private bool _launchAtStartup;
-    private bool _autoCheckForUpdates;
-    private bool _screenFlashEnabled;
-    private bool _acAlerts;
-    private int _alertVolume;
-    private NotificationPosition _notificationPosition;
+    private readonly Debouncer _volumeSave = new();
     private bool _disposed;
 
     private const int MaxAlerts = 5;
@@ -45,75 +36,14 @@ public sealed class SettingsViewModel : ViewModelBase, IDisposable
     {
         BackCommand = ReactiveCommand.Create(navigateBack);
 
-        LoadSettings();
         LoadAlerts();
 
-        SetSystemThemeCommand = ReactiveCommand.Create(ApplySystemTheme);
-        SetLightThemeCommand = ReactiveCommand.Create(ApplyLightTheme);
-        SetDarkThemeCommand = ReactiveCommand.Create(ApplyDarkTheme);
+        SetSystemThemeCommand = ReactiveCommand.Create(() => ApplyTheme(ThemeMode.System, ThemeVariant.Default));
+        SetLightThemeCommand = ReactiveCommand.Create(() => ApplyTheme(ThemeMode.Light, ThemeVariant.Light));
+        SetDarkThemeCommand = ReactiveCommand.Create(() => ApplyTheme(ThemeMode.Dark, ThemeVariant.Dark));
 
-        var canAddAlert = this.WhenAnyValue(x => x.Alerts.Count)
-            .Select(count => count < MaxAlerts);
-        AddAlertCommand = ReactiveCommand.Create(AddAlert, canAddAlert);
+        AddAlertCommand = ReactiveCommand.Create(AddAlert);
         SetPositionCommand = ReactiveCommand.Create<NotificationPosition>(pos => NotificationPosition = pos);
-
-        this.WhenAnyValue(x => x.LaunchAtStartup)
-            .Skip(1)
-            .Subscribe(enabled =>
-            {
-                _settings.LaunchAtStartup = enabled;
-                _settings.Save();
-                StartupManager.SetStartup(enabled);
-            })
-            .DisposeWith(_disposables);
-
-        this.WhenAnyValue(x => x.AutoCheckForUpdates)
-            .Skip(1)
-            .Subscribe(enabled =>
-            {
-                _settings.AutoCheckForUpdates = enabled;
-                _settings.Save();
-            })
-            .DisposeWith(_disposables);
-
-        this.WhenAnyValue(x => x.ScreenFlashEnabled)
-            .Skip(1)
-            .Subscribe(enabled =>
-            {
-                _settings.ScreenFlashEnabled = enabled;
-                _settings.Save();
-            })
-            .DisposeWith(_disposables);
-
-        this.WhenAnyValue(x => x.NotificationPosition)
-            .Skip(1)
-            .Subscribe(pos =>
-            {
-                _settings.NotificationPosition = pos;
-                _settings.Save();
-            })
-            .DisposeWith(_disposables);
-
-        this.WhenAnyValue(x => x.AcAlerts)
-            .Skip(1)
-            .Subscribe(enabled =>
-            {
-                _settings.AcAlerts = enabled;
-                _settings.Save();
-            })
-            .DisposeWith(_disposables);
-
-        // Volume slider fires rapidly while dragging — throttle the encrypted save.
-        this.WhenAnyValue(x => x.AlertVolume)
-            .Skip(1)
-            .Throttle(TimeSpan.FromMilliseconds(400))
-            .ObserveOn(RxApp.MainThreadScheduler)
-            .Subscribe(volume =>
-            {
-                _settings.AlertVolume = volume;
-                _settings.Save();
-            })
-            .DisposeWith(_disposables);
     }
 
     private void LoadAlerts()
@@ -175,118 +105,101 @@ public sealed class SettingsViewModel : ViewModelBase, IDisposable
 
     public bool CanAddAlert => Alerts.Count < MaxAlerts;
 
-    private void LoadSettings()
+    private void ApplyTheme(ThemeMode mode, ThemeVariant variant)
     {
-        _isSystemTheme = _settings.ThemeMode == ThemeMode.System;
-        _isLightTheme = _settings.ThemeMode == ThemeMode.Light;
-        _isDarkTheme = _settings.ThemeMode == ThemeMode.Dark;
-        _launchAtStartup = _settings.LaunchAtStartup;
-        _autoCheckForUpdates = _settings.AutoCheckForUpdates;
-        _screenFlashEnabled = _settings.ScreenFlashEnabled;
-        _acAlerts = _settings.AcAlerts;
-        _alertVolume = _settings.AlertVolume;
-        _notificationPosition = _settings.NotificationPosition;
-    }
-
-    private void ApplySystemTheme()
-    {
-        _settings.ThemeMode = ThemeMode.System;
+        _settings.ThemeMode = mode;
         _settings.Save();
-        IsSystemTheme = true;
-        IsLightTheme = false;
-        IsDarkTheme = false;
+        this.RaisePropertyChanged(nameof(IsSystemTheme));
+        this.RaisePropertyChanged(nameof(IsLightTheme));
+        this.RaisePropertyChanged(nameof(IsDarkTheme));
         this.RaisePropertyChanged(nameof(ThemeIndex));
         if (Application.Current != null)
-            Application.Current.RequestedThemeVariant = ThemeVariant.Default;
+            Application.Current.RequestedThemeVariant = variant;
     }
 
-    private void ApplyLightTheme()
-    {
-        _settings.ThemeMode = ThemeMode.Light;
-        _settings.Save();
-        IsSystemTheme = false;
-        IsLightTheme = true;
-        IsDarkTheme = false;
-        this.RaisePropertyChanged(nameof(ThemeIndex));
-        if (Application.Current != null)
-            Application.Current.RequestedThemeVariant = ThemeVariant.Light;
-    }
-
-    private void ApplyDarkTheme()
-    {
-        _settings.ThemeMode = ThemeMode.Dark;
-        _settings.Save();
-        IsSystemTheme = false;
-        IsLightTheme = false;
-        IsDarkTheme = true;
-        this.RaisePropertyChanged(nameof(ThemeIndex));
-        if (Application.Current != null)
-            Application.Current.RequestedThemeVariant = ThemeVariant.Dark;
-    }
+    public bool IsSystemTheme => _settings.ThemeMode == ThemeMode.System;
+    public bool IsLightTheme => _settings.ThemeMode == ThemeMode.Light;
+    public bool IsDarkTheme => _settings.ThemeMode == ThemeMode.Dark;
 
     /// <summary>Segment index for the theme switcher pill: 0 = Light, 1 = System, 2 = Dark.</summary>
     public int ThemeIndex => IsLightTheme ? 0 : IsDarkTheme ? 2 : 1;
 
-    public bool IsSystemTheme
+    private void SaveAndNotify([CallerMemberName] string? property = null)
     {
-        get => _isSystemTheme;
-        set => this.RaiseAndSetIfChanged(ref _isSystemTheme, value);
-    }
-
-    public bool IsLightTheme
-    {
-        get => _isLightTheme;
-        set => this.RaiseAndSetIfChanged(ref _isLightTheme, value);
-    }
-
-    public bool IsDarkTheme
-    {
-        get => _isDarkTheme;
-        set => this.RaiseAndSetIfChanged(ref _isDarkTheme, value);
+        _settings.Save();
+        this.RaisePropertyChanged(property);
     }
 
     public bool LaunchAtStartup
     {
-        get => _launchAtStartup;
-        set => this.RaiseAndSetIfChanged(ref _launchAtStartup, value);
+        get => _settings.LaunchAtStartup;
+        set
+        {
+            if (_settings.LaunchAtStartup == value) return;
+            _settings.LaunchAtStartup = value;
+            SaveAndNotify();
+            StartupManager.SetStartup(value);
+        }
     }
 
     public bool AutoCheckForUpdates
     {
-        get => _autoCheckForUpdates;
-        set => this.RaiseAndSetIfChanged(ref _autoCheckForUpdates, value);
+        get => _settings.AutoCheckForUpdates;
+        set
+        {
+            if (_settings.AutoCheckForUpdates == value) return;
+            _settings.AutoCheckForUpdates = value;
+            SaveAndNotify();
+        }
     }
 
     public bool ScreenFlashEnabled
     {
-        get => _screenFlashEnabled;
-        set => this.RaiseAndSetIfChanged(ref _screenFlashEnabled, value);
+        get => _settings.ScreenFlashEnabled;
+        set
+        {
+            if (_settings.ScreenFlashEnabled == value) return;
+            _settings.ScreenFlashEnabled = value;
+            SaveAndNotify();
+        }
     }
 
     public bool AcAlerts
     {
-        get => _acAlerts;
-        set => this.RaiseAndSetIfChanged(ref _acAlerts, value);
+        get => _settings.AcAlerts;
+        set
+        {
+            if (_settings.AcAlerts == value) return;
+            _settings.AcAlerts = value;
+            SaveAndNotify();
+        }
     }
 
     public int AlertVolume
     {
-        get => _alertVolume;
+        get => _settings.AlertVolume;
         set
         {
-            if (this.RaiseAndSetIfChanged(ref _alertVolume, value) != value) return;
+            if (_settings.AlertVolume == value) return;
+            _settings.AlertVolume = value;
+            // The slider fires rapidly while dragging — debounce the encrypted save.
+            _volumeSave.Debounce(() => Dispatcher.UIThread.Post(_settings.Save), 400);
+            this.RaisePropertyChanged();
             this.RaisePropertyChanged(nameof(AlertVolumeDisplay));
-            this.RaisePropertyChanged(nameof(IsAlertMuted));
         }
     }
 
-    public string AlertVolumeDisplay => _alertVolume <= 0 ? "Muted" : $"{_alertVolume}%";
-    public bool IsAlertMuted => _alertVolume <= 0;
+    public string AlertVolumeDisplay => AlertVolume <= 0 ? "Muted" : $"{AlertVolume}%";
 
     public NotificationPosition NotificationPosition
     {
-        get => _notificationPosition;
-        set => this.RaiseAndSetIfChanged(ref _notificationPosition, value);
+        get => _settings.NotificationPosition;
+        set
+        {
+            if (_settings.NotificationPosition == value) return;
+            _settings.NotificationPosition = value;
+            SaveAndNotify();
+        }
     }
 
     public void Dispose()
@@ -298,6 +211,6 @@ public sealed class SettingsViewModel : ViewModelBase, IDisposable
             try { alert.Dispose(); }
             catch { /* ensure remaining alerts are still disposed */ }
         }
-        _disposables.Dispose();
+        _volumeSave.Dispose();
     }
 }

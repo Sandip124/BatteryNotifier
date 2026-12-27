@@ -17,15 +17,16 @@ BatteryNotifier/
 │   ├── Managers/
 │   │   ├── BuiltInSounds.cs         # Generates WAV notification tones at runtime
 │   │   ├── CustomSoundsLibrary.cs   # User-imported custom sound library
-│   │   ├── NotificationManager.cs   # Emits notifications + plays sounds
+│   │   ├── NotificationManager.cs   # Plays the sound of the alert that fired
 │   │   └── SoundManager.cs          # Cross-platform audio playback
 │   ├── Providers/
-│   │   └── BatteryInfoProvider.cs   # WMI Win32_Battery query
+│   │   └── BatteryInfoProvider.cs   # GetSystemPowerStatus / pmset / sysfs
 │   ├── Services/
 │   │   ├── AlertEvaluationService.cs # "When to (re)notify" brain: entry / rapid drop / severity-capped backoff / engagement
 │   │   ├── AppSettings.cs           # Encrypted settings singleton (DPAPI / AES-GCM)
-│   │   ├── BatteryMonitorService.cs # 1s polling + WMI/Darwin events
-│   │   ├── NotificationService.cs   # Delivery pipe: pause, 2s dedup, priority queue
+│   │   ├── BatteryMonitorService.cs # WMI/Darwin power events + slow safety poll
+│   │   ├── MacAccessibility.cs      # Native Focus-item and fullscreen queries (macOS)
+│   │   ├── NotificationService.cs   # Delivery pipe: pause, 2s dedup
 │   │   ├── NotificationTemplates.cs # Level-aware + escalation-aware message templates
 │   │   ├── SettingsEncryption.cs    # AES-GCM encrypt/decrypt for settings at rest
 │   │   ├── StartupManager.cs        # Cross-platform launch at startup
@@ -82,7 +83,7 @@ BatteryNotifier/
 dotnet build BatteryNotifier.sln
 
 # Run tests
-dotnet test BatteryNotifier.Tests/
+dotnet test BatteryNotifier.Tests/   # uses a temp data folder, never your real settings
 
 # Run the Avalonia app
 dotnet run --project BatteryNotifier.Avalonia/BatteryNotifier.Avalonia.csproj
@@ -97,15 +98,16 @@ dotnet publish BatteryNotifier.Avalonia/BatteryNotifier.Avalonia.csproj -c Relea
 
 | Concern | Library |
 |---|---|
-| UI Framework | Avalonia 11.3.12 |
-| MVVM / Reactive | ReactiveUI + Avalonia.ReactiveUI |
+| UI Framework | Avalonia 12.2.2 (its render loop stops when nothing is drawn; 11.x ticks every frame, even hidden) |
+| MVVM / Reactive | ReactiveUI + ReactiveUI.Avalonia 12.0.x (later versions drop System.Reactive) |
 | Icons | IconPacks.Avalonia (Phosphor icon set) |
 | Audio (Windows) | NAudio 2.2.1 (`WaveOutEvent` + `AudioFileReader`) |
 | Audio (macOS) | `afplay` via `Process` (ArgumentList) |
 | Audio (Linux) | `paplay` / `aplay` via `Process` (ArgumentList) |
 | Logging | Serilog (Console + File + Debug sinks) |
 | Settings | `System.Text.Json` → encrypted at rest (DPAPI on Windows, AES-256-GCM on macOS/Linux) |
-| Battery Info | WMI `Win32_Battery` + `Win32_PowerManagementEvent` |
+| Battery Info | `GetSystemPowerStatus` + WMI `Win32_PowerManagementEvent` (Windows), `pmset` + Darwin notify (macOS), sysfs (Linux) |
+| Publishing | Native AOT on macOS; trimmed JIT build on Windows (WMI does not support AOT) and Linux |
 
 ---
 
@@ -125,17 +127,17 @@ Back navigation uses a callback `Action` passed into `SettingsViewModel`. Settin
 ### Battery Monitoring Pipeline
 
 ```
-BatteryInfoProvider (WMI / platform-specific)
-  ↓ (1s polling + WMI power events on Windows + Darwin notify on macOS)
+BatteryInfoProvider (platform-specific)
+  ↓ (WMI power events on Windows, Darwin notify on macOS, plus a 60–120s poll)
 BatteryMonitorService
-  ↓ BatteryStatusChanged / PowerLineStatusChanged events
+  ↓ BatteryStatusChanged / PowerLineStatusChanged events (no payload — read BatteryManagerStore)
   ├── BatteryManagerStore  (shared in-memory state)
   ├── MainWindowViewModel  (updates UI on Dispatcher.UIThread)
   └── PublishAlertNotifications()
         ↓ AlertEvaluationService.EvaluateAlerts()   ← the "when to (re)notify" brain
         │    (entry / rapid drop / severity-capped backoff / engagement)
         ↓ NotificationService.PublishNotification()  ← delivery pipe
-        │    (pause drop + 2s rapid-fire dedup + priority emit)
+        │    (pause drop + 2s rapid-fire dedup)
       NotificationService.NotificationReceived event
         ↓
       NotificationDisplayService.DeliverNotification()
@@ -216,15 +218,13 @@ public Interaction<(string? SettingsValue, string Title), SoundPickerItem?> Open
 
 | Platform | DND Detection | Fullscreen Detection |
 |---|---|---|
-| macOS (Monterey) | `defaults read` doNotDisturb key | AppleScript window size vs screen |
-| macOS (Ventura/Sonoma) | `Assertions.json` via plutil | AppleScript window size vs screen |
-| macOS (Tahoe+) | Menu bar item description check (read-only, no click) | AppleScript window size vs screen |
+| macOS | `Assertions.json` if readable, else the "Focus" menu bar item | `AXFullScreen`, or a window covering the main display |
 | Windows | WNF `NtQueryWnfStateData` (Focus Assist) | P/Invoke `GetForegroundWindow` + `GetWindowRect` |
 | Linux | `gsettings` (GNOME) / `dbus-send` (KDE) | `xprop _NET_WM_STATE_FULLSCREEN` / `wmctrl` |
 
-DND monitoring: Darwin `notify_check` every 1s (zero-cost memory read) for instant detection on pre-Tahoe macOS. 5s direct poll fallback for Tahoe+ where Darwin notify for DND was removed. Only runs while window is visible.
+DND monitoring: polled while the window is visible, every 2s on macOS (in-process calls) and every 5s elsewhere.
 
-macOS Tahoe detection: reads `description of every menu bar item` from ControlCenter process. When Focus is active, macOS shows a "Focus" item. No clicking, no dropdown, no flicker. Requires Accessibility permission — app prompts on first launch via `AXIsProcessTrusted()` check and opens System Settings directly.
+macOS detection (`MacAccessibility`): walks the menu bar items through the Accessibility API and looks for the "Focus" item macOS adds while a Focus is on. The items belong to `MenuBarAgent` on macOS 27 and to `ControlCenter` before. No subprocess, no clicking. Requires Accessibility permission — app prompts on first launch via `AXIsProcessTrusted()` check and opens System Settings directly.
 
 Suppression rules: DND suppresses toast + sound. Fullscreen suppresses toast only. Critical priority (battery ≤10% while discharging) bypasses everything including the re-notify interval, throttle, pause, and DND.
 
@@ -285,11 +285,11 @@ User picks file (StorageProvider / Import Sound)
 - `CryptographicException` on tamper → reset to defaults
 - Atomic write via `.tmp` + `File.Move(overwrite: true)`
 
-### Subprocess Security (ProcessRunner, SystemStateDetector, SoundManager, NotificationPlatformService)
+### Subprocess Security (ProcessRunner, SoundManager, NotificationPlatformService)
 
 - **ArgumentList** (not Arguments string) for all subprocess calls — prevents argument injection
-- **Bounded output** — max 8 KB read from stdout to prevent OOM
-- **Enforced timeout** — processes killed after 3s via async read + `ManualResetEventSlim`
+- **Bounded output** — at most 32K characters of stdout are used
+- **Enforced timeout** — `ProcessRunner` kills a process whose output has not finished after 5s
 - **Input validation** — e.g. xdotool window ID validated as numeric before passing to xprop
 - **Stdin-based scripts** — PowerShell/osascript receive scripts via stdin, not command-line args
 - **No `org.gnome.Shell.Eval`** — uses read-only D-Bus queries instead of JS eval in compositor
@@ -359,8 +359,7 @@ The "when" and the "how" are deliberately separate. Keep new logic on the correc
 
 - **Pause/Resume**: drops non-critical notifications while paused (2 h default, auto-resumes via `AutoResumeIfExpired()`). Toggled from tray menu or main-window banner; `PausedChanged` syncs UI instantly.
 - **Throttle interval**: 2 s — rapid-fire bursts coalesced per tag in `_pendingNotifications`, flushed by a one-shot timer (keeps the latest).
-- **Priority queue**: emits highest-priority first via `NotificationReceived`.
-- **`ResetAllTrackers()`**: now just discards queued/pending notifications (stale-toast guard); the escalation reset lives in `AlertEvaluationService.ResetAll()`.
+- **`ResetAllTrackers()`**: just discards pending notifications (stale-toast guard); the escalation reset lives in `AlertEvaluationService.ResetAll()`.
 - **Critical priority** (battery ≤10% discharging): bypasses throttle, pause, and DND.
 
 ---
@@ -434,9 +433,9 @@ Because a host may never appear at all (stock GNOME has no tray), **the window m
 - Re-checked when the About window or Sound Picker closes (via `ScheduleAutoHideCheck()`), catching "opened a child window, then switched apps".
 - **Linux extra guard**: a window is never auto-hidden until it has been `Activated` at least once since it was shown (`_activatedSinceShown`, reset in `HideToTray()`). GNOME/Wayland often maps a programmatically shown window without giving it focus, and the stray `Deactivated` that follows would otherwise hide the window the user just reopened from the tray.
 
-**Shared hide path**: `MainWindow.HideToTray()` (hide + hide Dock icon + enter efficiency mode) is the single place that hides the window — used by the auto-hide, the tray click (`HideMainWindow`), and the close (X) button (`App.axaml.cs` `Closing`).
+**Shared hide path**: `MainWindow.HideToTray()` (hide + enter efficiency mode) is the single place that hides the window — used by the auto-hide, the tray click (`HideMainWindow`), and the close (X) button (`App.axaml.cs` `Closing`).
 
-- **Windows/macOS** hide by unmapping (`Hide()`).
+- **Windows/macOS** hide by unmapping (`Hide()`), and start without showing the window: `desktop.MainWindow` is assigned after startup, because the lifetime shows whatever it holds at that point. The Dock icon is off for good via `MacOSPlatformOptions.ShowInDock`.
 - **Linux** hides by **minimizing** (`WindowState = Minimized`), matching how `App.axaml.cs` already starts up there. `ShowInTaskbar` is `true` on Linux, so a minimized window stays in the dock and Alt-Tab and one click on the dock icon restores it — the window stays reachable even when no SNI host exists and there is no tray icon at all.
 - **Restoring on Linux needs an unmap/map cycle**: mutter ignores a plain `Minimized → Normal` flip on a still-mapped window and leaves it stuck with `_NET_WM_STATE_HIDDEN`, so `ShowMainWindow()` calls `Hide()` before setting `Normal` and `Show()`.
 - **That remap is not conditioned on `WindowState` on Linux** (`needsRemap = !IsActive && OwnedWindows.Count == 0`). The WM iconifies windows behind Avalonia's back — minimizing from the dock, or a WM shortcut — leaving `WindowState` reporting `Normal` for a window that is not on screen, where `Show()`/`Activate()` alone do nothing at all. Remapping whenever the window is not already focused covers every case; it is skipped while a dialog is open, since unmapping a parent would take its modal child with it.
@@ -521,9 +520,8 @@ Main branch: `master`
 
 ## Known Limitations / Future Work
 
-- `BatteryInfoProvider` uses WMI — **Windows only**. macOS/Linux battery info needs a cross-platform provider.
 - macOS Tahoe DND detection requires Accessibility permission (app prompts on first launch). Without it, DND state is not detected.
 - macOS tray icon: uses a custom native `NSStatusItem` (`MacStatusItem.cs`) so single-click toggles the window and right-click shows a native menu. Avalonia's `TrayIcon` can't do this on macOS. Falls back to the Avalonia tray icon if native install fails.
-- macOS external display detection suppresses notifications when charger must stay connected.
+- macOS clamshell mode (lid closed, on power) suppresses notifications, because the charger must stay connected.
 - Linux GNOME: no system tray by default (needs AppIndicator extension). Left-click behavior depends on the SNI host — on `ubuntu-appindicators` a plain single click opens the menu instead of toggling the window; only a double-click reaches `Clicked` (see Tray/Flyout Window Model above). Other panels (KDE Plasma, etc.) may call `Activate` on a plain click. Because no tray icon can be guaranteed, the dock (minimize-to-dock) is the dependable way back to the window on Linux.
 - Linux CI builds are currently disabled in the GitHub Actions workflow.

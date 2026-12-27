@@ -42,12 +42,6 @@ public static class BatteryNotifierAppLogger
     public static void Fatal(Exception ex, string message) => Log.Fatal(ex, message);
     public static void Fatal(Exception ex, string template, params object[] args) => Log.Fatal(ex, template, args);
 
-    // Structured logging for user actions
-    public static void LogUserAction(string action, string? details = null, object? additionalData = null)
-    {
-        Log.Information("User Action: {Action} {Details} {@Data}", action, details, additionalData);
-    }
-
     // Application lifecycle logging
     public static void LogStartup() => Log.Information("=== APPLICATION STARTUP ===");
     public static void LogShutdown() => Log.Information("=== APPLICATION SHUTDOWN ===");

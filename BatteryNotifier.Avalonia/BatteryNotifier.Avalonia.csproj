@@ -57,6 +57,14 @@
         <DebugSymbols>false</DebugSymbols>
     </PropertyGroup>
 
+    <!-- macOS ships as native code: half the launch time and a third less memory than the JIT.
+         Windows stays on the JIT because WMI (System.Management) does not support Native AOT. -->
+    <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('osx'))">
+        <PublishAot>true</PublishAot>
+        <PublishSingleFile>false</PublishSingleFile>
+        <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    </PropertyGroup>
+
     <ItemGroup>
         <!-- Embed all assets as Avalonia resources, except platform icon files that need to be on disk -->
         <AvaloniaResource Include="Assets\**" Exclude="Assets\battery-notifier-logo.icns" />
@@ -75,18 +83,12 @@
 
 
     <ItemGroup>
-        <PackageReference Include="Avalonia" Version="11.3.12" />
-        <PackageReference Include="Avalonia.Desktop" Version="11.3.12" />
-        <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.12" />
-        <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.12" />
-        <!--Condition below is needed to remove Avalonia.Diagnostics package from build output in Release configuration.-->
-        <PackageReference Condition="'$(Configuration)' == 'Debug'" Include="Avalonia.Diagnostics" Version="11.3.12" />
-        <PackageReference Include="Avalonia.ReactiveUI" Version="11.3.8" />
+        <PackageReference Include="Avalonia" Version="12.2.2" />
+        <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+        <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+        <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+        <PackageReference Include="ReactiveUI.Avalonia" Version="12.0.3" />
         <PackageReference Include="Velopack" Version="0.0.1298" />
-        <!-- Override the vulnerable transitive Tmds.DBus.Protocol 0.21.2 (GHSA-xrw6-gwf8-vvr9,
-             high severity) pulled in by Avalonia's Linux backend. 0.21.3 is the backported fix on
-             the same 0.21.x line Avalonia targets. -->
-        <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
     </ItemGroup>
 
 

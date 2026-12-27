@@ -17,7 +17,7 @@ public partial class AboutWindow : Window
 
         if (OperatingSystem.IsLinux())
         {
-            SystemDecorations = SystemDecorations.None;
+            WindowDecorations = WindowDecorations.None;
             TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
         }
 

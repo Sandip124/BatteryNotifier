@@ -36,7 +36,11 @@ dotnet publish BatteryNotifier.Avalonia/BatteryNotifier.Avalonia.csproj \
   -c Release -r linux-arm64
 ```
 
-The `.csproj` already sets `SelfContained=true`, `PublishSingleFile=true`, `EnableCompressionInSingleFile=true`, and `IncludeNativeLibrariesForSelfExtract=true` — no extra `-p:` flags needed for basic builds.
+The `.csproj` already sets `SelfContained=true`, `PublishSingleFile=true`, `EnableCompressionInSingleFile=true`, and `IncludeNativeLibrariesForSelfExtract=false` — no extra `-p:` flags needed for basic builds.
+
+macOS builds use Native AOT instead of a single-file JIT build: one native executable next to its `.dylib` files. They need the Xcode command line tools and can only be built on a Mac. `osx-x64` follows the same settings but is not built in CI.
+
+Publish Windows builds on Windows. From another OS, `BatteryNotifier.Core` compiles without its Windows code (WMI, NAudio) unless you add `-p:IsWindowsTarget=true`.
 
 Output: `BatteryNotifier.Avalonia/bin/Release/net10.0/<rid>/publish/`
 

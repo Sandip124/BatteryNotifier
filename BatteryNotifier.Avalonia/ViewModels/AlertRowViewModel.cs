@@ -3,15 +3,16 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reactive;
-using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Threading;
 using BatteryNotifier.Avalonia.Services;
 using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Managers;
 using BatteryNotifier.Core.Models;
 using BatteryNotifier.Core.Services;
+using BatteryNotifier.Core.Utils;
 using ReactiveUI;
 using Serilog;
 
@@ -20,7 +21,7 @@ namespace BatteryNotifier.Avalonia.ViewModels;
 public sealed class AlertRowViewModel : ViewModelBase, IDisposable
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("AlertRowViewModel");
-    private readonly CompositeDisposable _disposables = new();
+    private readonly Debouncer _editSave = new();
     private readonly BatteryAlert _alert;
     private readonly Action<bool> _onChanged;
     private bool _disposed;
@@ -93,31 +94,10 @@ public sealed class AlertRowViewModel : ViewModelBase, IDisposable
 
         PreviewCommand = ReactiveCommand.Create(TogglePreview);
         DeleteCommand = ReactiveCommand.Create(() => onDelete(this));
-
-        this.WhenAnyValue(x => x.IsEnabled)
-            .Skip(1)
-            .Subscribe(_ => SyncAndSave())
-            .DisposeWith(_disposables);
-
-        this.WhenAnyValue(x => x.Label)
-            .Skip(1)
-            .Throttle(TimeSpan.FromMilliseconds(500))
-            .ObserveOn(RxApp.MainThreadScheduler)
-            .Subscribe(_ => SyncAndSave())
-            .DisposeWith(_disposables);
-
-        this.WhenAnyValue(x => x.LowerBound, x => x.UpperBound)
-            .Skip(1)
-            .Throttle(TimeSpan.FromMilliseconds(500))
-            .ObserveOn(RxApp.MainThreadScheduler)
-            .Subscribe(_ => SyncAndSave())
-            .DisposeWith(_disposables);
-
-        this.WhenAnyValue(x => x.FlashColor)
-            .Skip(1)
-            .Subscribe(_ => SyncAndSave())
-            .DisposeWith(_disposables);
     }
+
+    /// <summary>Saves once typing or dragging pauses.</summary>
+    private void SaveSoon() => _editSave.Debounce(() => Dispatcher.UIThread.Post(SyncAndSave), 500);
 
     private void SyncAndSave()
     {
@@ -133,7 +113,7 @@ public sealed class AlertRowViewModel : ViewModelBase, IDisposable
         {
             Logger.Information("Alert '{Label}' ({Id}) range changed to {Lower}%–{Upper}%",
                 _label, _alert.Id, _lowerBound, _upperBound);
-            RaiseAccentChanged(); 
+            RaiseAccentChanged();
         }
 
         _onChanged(rangeChanged);
@@ -142,25 +122,45 @@ public sealed class AlertRowViewModel : ViewModelBase, IDisposable
     public string Label
     {
         get => _label;
-        set => this.RaiseAndSetIfChanged(ref _label, value);
+        set
+        {
+            if (_label == value) return;
+            this.RaiseAndSetIfChanged(ref _label, value);
+            SaveSoon();
+        }
     }
 
     public int LowerBound
     {
         get => _lowerBound;
-        set => this.RaiseAndSetIfChanged(ref _lowerBound, value);
+        set
+        {
+            if (_lowerBound == value) return;
+            this.RaiseAndSetIfChanged(ref _lowerBound, value);
+            SaveSoon();
+        }
     }
 
     public int UpperBound
     {
         get => _upperBound;
-        set => this.RaiseAndSetIfChanged(ref _upperBound, value);
+        set
+        {
+            if (_upperBound == value) return;
+            this.RaiseAndSetIfChanged(ref _upperBound, value);
+            SaveSoon();
+        }
     }
 
     public bool IsEnabled
     {
         get => _isEnabled;
-        set => this.RaiseAndSetIfChanged(ref _isEnabled, value);
+        set
+        {
+            if (_isEnabled == value) return;
+            this.RaiseAndSetIfChanged(ref _isEnabled, value);
+            SyncAndSave();
+        }
     }
 
     public string? FlashColor
@@ -168,15 +168,14 @@ public sealed class AlertRowViewModel : ViewModelBase, IDisposable
         get => _flashColor;
         set
         {
-            if (this.RaiseAndSetIfChanged(ref _flashColor, value) != value) return;
-            this.RaisePropertyChanged(nameof(HasFlashColor));
+            if (_flashColor == value) return;
+            this.RaiseAndSetIfChanged(ref _flashColor, value);
             this.RaisePropertyChanged(nameof(SelectedFlashColorOption));
             RaiseAccentChanged();
+            SyncAndSave();
         }
     }
 
-    public bool HasFlashColor => !string.IsNullOrEmpty(_flashColor);
-    
     public Color AccentColorValue
     {
         get
@@ -274,7 +273,7 @@ public sealed class AlertRowViewModel : ViewModelBase, IDisposable
     public void Dispose()
     {
         if (_disposed) return;
-        _disposables.Dispose();
+        _editSave.Dispose();
         _disposed = true;
     }
 }

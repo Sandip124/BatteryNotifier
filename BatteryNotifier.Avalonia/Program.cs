@@ -3,7 +3,7 @@ using System.Reactive;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
-using Avalonia.ReactiveUI;
+using ReactiveUI.Avalonia;
 using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Services;
 using ReactiveUI;
@@ -21,9 +21,6 @@ sealed class Program
         // Initialize logging
         BatteryNotifierLoggerConfig.InitializeLogger();
         BatteryNotifierAppLogger.LogStartup();
-
-        // Write Diaonostic report at startup
-        BatteryNotifier.Core.Diagnostics.SystemDiagnostics.WriteReport();
 
         using var mutex = new Mutex(true, "BatteryNotifier_SingleInstance_A7F2C3D4", out bool isNew);
 
@@ -47,7 +44,7 @@ sealed class Program
         {
             // Avalonia on Linux tries to connect to com.canonical.AppMenu.Registrar
             // (Unity global menu) which doesn't exist on modern GNOME — harmless, suppress it.
-            if (e.Exception.InnerException is Tmds.DBus.Protocol.DBusException dbus
+            if (e.Exception.InnerException is Tmds.DBus.Protocol.DBusErrorReplyException dbus
                 && dbus.ErrorName == "org.freedesktop.DBus.Error.ServiceUnknown")
             {
                 e.SetObserved();
@@ -57,12 +54,6 @@ sealed class Program
             BatteryNotifierAppLogger.Error(e.Exception, "Unobserved task exception");
             e.SetObserved(); // Prevent process termination
         };
-
-        // ReactiveUI exception handler
-        RxApp.DefaultExceptionHandler = Observer.Create<Exception>(ex =>
-        {
-            BatteryNotifierAppLogger.Error(ex, "Unhandled exception in reactive pipeline");
-        });
 
         try
         {
@@ -95,7 +86,9 @@ sealed class Program
         return AppBuilder.Configure<App>()
             .WithInterFont()
             .UsePlatformDetect()
+            .With(new MacOSPlatformOptions { ShowInDock = false })
             .LogToTrace()
-            .UseReactiveUI();
+            .UseReactiveUI(rx => rx.WithExceptionHandler(Observer.Create<Exception>(ex =>
+                BatteryNotifierAppLogger.Error(ex, "Unhandled exception in reactive pipeline"))));
     }
 }

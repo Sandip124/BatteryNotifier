@@ -7,7 +7,7 @@ namespace BatteryNotifier.Core.Services;
 /// Generic notification <b>delivery pipe</b>. It does not decide <i>when</i> an alert should fire —
 /// that lives in <see cref="AlertEvaluationService"/>. This layer only: drops non-critical
 /// notifications while the user has paused; coalesces rapid-fire bursts within a 2 s window (keeping
-/// the latest per tag); and emits surviving notifications by priority via <see cref="NotificationReceived"/>.
+/// the latest per tag); and emits surviving notifications via <see cref="NotificationReceived"/>.
 /// </summary>
 public sealed class NotificationService : IDisposable
 {
@@ -17,9 +17,6 @@ public sealed class NotificationService : IDisposable
     public static NotificationService Instance => _instance.Value;
 
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("NotificationService");
-
-    private readonly PriorityQueue<NotificationMessageEventArgs, int> _notificationQueue;
-    private readonly object _queueLock = new();
 
     private readonly Dictionary<string, NotificationMessageEventArgs> _pendingNotifications =
         new Dictionary<string, NotificationMessageEventArgs>(StringComparer.OrdinalIgnoreCase);
@@ -38,10 +35,7 @@ public sealed class NotificationService : IDisposable
 
     public event EventHandler<NotificationMessageEventArgs>? NotificationReceived;
 
-    private NotificationService()
-    {
-        _notificationQueue = new PriorityQueue<NotificationMessageEventArgs, int>();
-    }
+    private NotificationService() { }
 
     // ── Pause / Resume ────────────────────────────────────────
 
@@ -85,30 +79,10 @@ public sealed class NotificationService : IDisposable
 
     // ── Publish ─────────────────────────────────────────────
 
-    public void PublishNotification(string message, NotificationType type = NotificationType.Global, int duration = 3000, string? tag = null)
-    {
-        var notification = new NotificationMessageEventArgs
-        {
-            Message = message,
-            Type = type,
-            Duration = duration,
-            Tag = tag
-        };
-
-        PublishNotification(notification);
-    }
-
-    /// <summary>Queues a notification for delivery, applying pause, throttle-coalescing, and priority.</summary>
+    /// <summary>Delivers a notification, applying pause and throttle-coalescing.</summary>
     public void PublishNotification(NotificationMessageEventArgs notification)
     {
         AutoResumeIfExpired();
-
-        // Inline notifications are in-app only — deliver immediately.
-        if (notification.Type == NotificationType.Inline)
-        {
-            EnqueueAndEmit(notification);
-            return;
-        }
 
         // User-paused notifications are dropped (critical still goes through)
         if (_paused && notification.Priority < NotificationPriority.Critical)
@@ -131,20 +105,16 @@ public sealed class NotificationService : IDisposable
             return;
         }
 
-        EnqueueAndEmit(notification);
+        Emit(notification);
     }
 
     /// <summary>
-    /// Discards any queued/pending notifications. Called on significant state changes
+    /// Discards any pending notifications. Called on significant state changes
     /// (e.g. charger plugged/unplugged) so stale notifications (like "unplug charger") are
     /// never delivered after the state they refer to has already changed. The escalation
     /// cycle itself is reset separately via <see cref="AlertEvaluationService.ResetAll"/>.
     /// </summary>
-    public void ResetAllTrackers()
-    {
-        ClearNotifications();
-        ClearPendingNotifications();
-    }
+    public void ResetAllTrackers() => ClearPendingNotifications();
 
     private void ScheduleFlush()
     {
@@ -164,14 +134,8 @@ public sealed class NotificationService : IDisposable
         }
     }
 
-    private void EnqueueAndEmit(NotificationMessageEventArgs notification)
+    private void Emit(NotificationMessageEventArgs notification)
     {
-        lock (_queueLock)
-        {
-            int priority = -(int)notification.Priority;
-            _notificationQueue.Enqueue(notification, priority);
-        }
-
         lock (_lastNotificationTimeLock) { _lastNotificationTime = DateTime.UtcNow; }
 
         Logger.Information("Emitting notification: tag={Tag} message={Message}", notification.Tag, notification.Message);
@@ -186,42 +150,15 @@ public sealed class NotificationService : IDisposable
 
             var highest = _pendingNotifications.Values.MaxBy(n => n.Priority);
             if (highest != null)
-                EnqueueAndEmit(highest);
+                Emit(highest);
 
             _pendingNotifications.Clear();
-        }
-    }
-
-    public NotificationMessageEventArgs? GetNextNotification()
-    {
-        lock (_queueLock)
-        {
-            return _notificationQueue.Count > 0 ? _notificationQueue.Dequeue() : null;
         }
     }
 
     public void SetThrottleInterval(TimeSpan interval)
     {
         ThrottleInterval = interval;
-    }
-
-    public int PendingCount
-    {
-        get
-        {
-            lock (_queueLock)
-            {
-                return _notificationQueue.Count;
-            }
-        }
-    }
-
-    public void ClearNotifications()
-    {
-        lock (_queueLock)
-        {
-            _notificationQueue.Clear();
-        }
     }
 
     public void ClearPendingNotifications()
@@ -243,7 +180,6 @@ public sealed class NotificationService : IDisposable
             _flushTimer = null;
         }
 
-        ClearNotifications();
         ClearPendingNotifications();
 
         NotificationReceived = null;
@@ -255,34 +191,8 @@ public sealed class NotificationMessageEventArgs : EventArgs
 #pragma warning restore CA1710
 {
     public string Message { get; set; } = string.Empty;
-    public DateTime Timestamp { get; private set; } = DateTime.UtcNow;
-    public NotificationType Type { get; set; }
-    public int Duration { get; set; } = 3000;
     public string? Tag { get; set; }
     public NotificationPriority Priority { get; set; } = NotificationPriority.Normal;
-    public InlineNotificationLevel Level { get; set; } = InlineNotificationLevel.Info;
-
-    public override bool Equals(object? obj)
-    {
-        if (obj is NotificationMessageEventArgs other)
-        {
-            return Message == other.Message &&
-                   Tag == other.Tag &&
-                   Type == other.Type;
-        }
-        return false;
-    }
-
-    public override int GetHashCode()
-    {
-        return HashCode.Combine(Message, Tag, Type);
-    }
-}
-
-public enum NotificationType
-{
-    Global,
-    Inline,
 }
 
 public enum NotificationPriority

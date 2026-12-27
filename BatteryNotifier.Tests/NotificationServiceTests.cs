@@ -8,7 +8,6 @@ public class NotificationServiceTests
     private static NotificationService CreateService()
     {
         var svc = NotificationService.Instance;
-        svc.ClearNotifications();
         svc.ClearPendingNotifications();
         svc.ResetAllTrackers();
         // Disable throttling by default so tests aren't affected by _lastNotificationTime
@@ -26,7 +25,7 @@ public class NotificationServiceTests
 
         try
         {
-            svc.PublishNotification("Test message", NotificationType.Global, tag: "TestTag");
+            svc.PublishNotification(new NotificationMessageEventArgs { Message = "Test message", Tag = "TestTag" });
 
             Assert.NotNull(received);
             Assert.Equal("Test message", received.Message);
@@ -48,8 +47,8 @@ public class NotificationServiceTests
 
         try
         {
-            svc.PublishNotification("Message A", NotificationType.Global, tag: "TagA");
-            svc.PublishNotification("Message B", NotificationType.Global, tag: "TagB");
+            svc.PublishNotification(new NotificationMessageEventArgs { Message = "Message A", Tag = "TagA" });
+            svc.PublishNotification(new NotificationMessageEventArgs { Message = "Message B", Tag = "TagB" });
 
             Assert.Equal(2, receivedCount);
         }
@@ -68,7 +67,6 @@ public class NotificationServiceTests
         svc.PublishNotification(new NotificationMessageEventArgs
         {
             Message = "Initial",
-            Type = NotificationType.Global,
             Tag = "Init"
         });
 
@@ -78,7 +76,6 @@ public class NotificationServiceTests
         svc.PublishNotification(new NotificationMessageEventArgs
         {
             Message = "Low priority",
-            Type = NotificationType.Global,
             Tag = "Low",
             Priority = NotificationPriority.Low
         });
@@ -86,7 +83,6 @@ public class NotificationServiceTests
         svc.PublishNotification(new NotificationMessageEventArgs
         {
             Message = "High priority",
-            Type = NotificationType.Global,
             Tag = "High",
             Priority = NotificationPriority.High
         });
@@ -109,46 +105,25 @@ public class NotificationServiceTests
     }
 
     [Fact]
-    public void ClearNotifications_EmptiesQueue()
+    public void ResetAllTrackers_DiscardsPendingNotifications()
     {
+        // On a charger plug/unplug a pending notification must be discarded, so a stale toast
+        // isn't delivered after the state it referred to changed.
         var svc = CreateService();
-        svc.PublishNotification("Msg", NotificationType.Global, tag: "Clear");
-        Assert.True(svc.PendingCount > 0);
+        svc.PublishNotification(new NotificationMessageEventArgs { Message = "Initial", Tag = "Init" });
+        svc.SetThrottleInterval(TimeSpan.FromMinutes(10));
+        svc.PublishNotification(new NotificationMessageEventArgs { Message = "Unplug charger", Tag = "Full" });
 
-        svc.ClearNotifications();
-        Assert.Equal(0, svc.PendingCount);
-    }
-
-    [Fact]
-    public void ResetAllTrackers_DiscardsQueuedNotifications()
-    {
-        // On a state change (charger plug/unplug) any queued/pending notifications must be
-        // discarded so a stale toast isn't delivered after the state it referred to changed.
-        var svc = CreateService();
-        svc.PublishNotification("Battery low", NotificationType.Global, tag: "LowBattery");
-        Assert.True(svc.PendingCount > 0);
-
-        svc.ResetAllTrackers();
-
-        Assert.Equal(0, svc.PendingCount);
-    }
-
-    [Fact]
-    public void InlineNotifications_BypassBackoff()
-    {
-        var svc = CreateService();
         int receivedCount = 0;
         EventHandler<NotificationMessageEventArgs> handler = (_, _) => receivedCount++;
         svc.NotificationReceived += handler;
 
         try
         {
-            // Inline notifications should always go through
-            svc.PublishNotification("Inline 1", NotificationType.Inline, tag: "InlineTag");
-            svc.PublishNotification("Inline 2", NotificationType.Inline, tag: "InlineTag");
-            svc.PublishNotification("Inline 3", NotificationType.Inline, tag: "InlineTag");
+            svc.ResetAllTrackers();
+            svc.FlushPendingNotifications();
 
-            Assert.Equal(3, receivedCount);
+            Assert.Equal(0, receivedCount);
         }
         finally
         {

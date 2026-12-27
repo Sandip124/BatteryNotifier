@@ -263,8 +263,6 @@ public sealed class HealthDashboardViewModel : ViewModelBase, IDisposable
     } = string.Empty;
 
     public bool HasChargeHistory => ChargeHistory is { Count: >= 2 };
-    public bool HasWearHistory => WearHistory is { Count: >= 2 };
-
     private void OnChargeHistoryUpdated()
     {
         Dispatcher.UIThread.Post(RefreshChargeHistory);
@@ -291,7 +289,6 @@ public sealed class HealthDashboardViewModel : ViewModelBase, IDisposable
     {
         WearHistory = BatteryHistoryService.Instance.GetWearHistory();
         WearSummaryText = BatteryHistoryService.Instance.GetWearSummary() ?? string.Empty;
-        this.RaisePropertyChanged(nameof(HasWearHistory));
     }
 
     public void Dispose()

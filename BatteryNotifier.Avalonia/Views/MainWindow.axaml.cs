@@ -61,7 +61,7 @@ public partial class MainWindow : Window
         // X11 does not support AcrylicBlur — use Transparent so rounded corners show.
         if (OperatingSystem.IsLinux())
         {
-            SystemDecorations = SystemDecorations.None;
+            WindowDecorations = WindowDecorations.None;
             TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
         }
     }
@@ -353,7 +353,6 @@ public partial class MainWindow : Window
             Hide();
         }
 
-        MacOSDockIconHelper.HideDockIcon();
         EfficiencyModeService.Instance.EnableEfficiency();
     }
 

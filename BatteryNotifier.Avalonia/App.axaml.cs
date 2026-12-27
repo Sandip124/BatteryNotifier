@@ -1,10 +1,12 @@
 using System;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using BatteryNotifier.Avalonia.Services;
 using BatteryNotifier.Avalonia.ViewModels;
 using BatteryNotifier.Avalonia.Views;
@@ -60,51 +62,8 @@ public class App : Application
                 // Falls back to the .ico set in XAML
             }
 
-            // On macOS, Window.Icon only sets the title bar icon.
-            // The Dock icon requires NSApplication.shared.applicationIconImage.
-            if (OperatingSystem.IsMacOS())
-            {
-                    using var dockIconStream = AssetLoader.Open(
-                        AssetUris.Logo128);
-                    using var ms = new System.IO.MemoryStream();
-                    dockIconStream.CopyTo(ms);
-                    MacOSDockIconHelper.SetDockIcon(ms.ToArray());
-            }
-
-            desktop.MainWindow = mainWindow;
-
-            // Startup registration is handled in SettingsViewModel when the user toggles it.
-            // Do NOT call SetStartup(true) here — it re-registers on every launch,
-            // and on macOS the launchctl load would spawn a duplicate instance.
-
-            // Check for crash from previous session
-            CheckForPreviousCrash();
-
-            // Initialize tray icon
-            _trayIconService = new TrayIconService();
-            _trayIconService.Initialize();
-            
-            if (OperatingSystem.IsLinux())
-            {
-                desktop.MainWindow.ShowInTaskbar = true;
-                if (AppSettings.Instance.StartMinimized)
-                    desktop.MainWindow.WindowState = WindowState.Minimized;
-            }
-            else
-            {
-                desktop.MainWindow.ShowInTaskbar = false;
-                desktop.MainWindow.Hide();
-            }
-            MacOSDockIconHelper.HideDockIcon();
-
-            WriteDisplayDiagnostics(mainWindow);
-
-            // Start in efficiency mode since window is hidden
-            EfficiencyModeService.Instance.EnableEfficiency();
-
             // Hide to tray on window close (not actually close).
-
-            desktop.MainWindow.Closing += (_, args) =>
+            mainWindow.Closing += (_, args) =>
             {
                 args.Cancel = true;
 
@@ -113,6 +72,30 @@ public class App : Application
                 if (mainWindow.OwnedWindows.Count == 0)
                     mainWindow.HideToTray();
             };
+
+            // Startup registration is handled in SettingsViewModel when the user toggles it.
+            // Do NOT call SetStartup(true) here — it re-registers on every launch,
+            // and on macOS the launchctl load would spawn a duplicate instance.
+
+            if (OperatingSystem.IsLinux())
+            {
+                // Linux has no dependable tray, so the window starts in the dock (see HideToTray).
+                mainWindow.ShowInTaskbar = true;
+                if (settings.StartMinimized)
+                    mainWindow.WindowState = WindowState.Minimized;
+                desktop.MainWindow = mainWindow;
+                StartInTray(mainWindow);
+            }
+            else
+            {
+                // The lifetime shows whatever MainWindow holds when startup ends, so assign it
+                // after that: the app then starts as a tray icon only.
+                Dispatcher.UIThread.Post(() =>
+                {
+                    desktop.MainWindow = mainWindow;
+                    StartInTray(mainWindow);
+                });
+            }
 
             desktop.Exit += (_, _) =>
             {
@@ -126,16 +109,17 @@ public class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    private static void WriteDisplayDiagnostics(Window window)
+    private void StartInTray(MainWindow mainWindow)
     {
-        try
-        {
-            Core.Diagnostics.SystemDiagnostics.WriteReport(DiagnosticsCommand.DisplaysFrom(window));
-        }
-        catch (Exception ex)
-        {
-            BatteryNotifierAppLogger.ForContext(nameof(App)).Warning(ex, "Failed to add display info to diagnostics");
-        }
+        CheckForPreviousCrash();
+
+        _trayIconService = new TrayIconService();
+        _trayIconService.Initialize();
+        EfficiencyModeService.Instance.EnableEfficiency();
+
+        // Screens belong to the UI thread; the rest of the report runs external tools.
+        var displays = DiagnosticsCommand.DisplaysFrom(mainWindow);
+        Task.Run(() => Core.Diagnostics.SystemDiagnostics.WriteReport(displays));
     }
 
     private static void CheckForPreviousCrash()

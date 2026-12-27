@@ -377,20 +377,6 @@ public static class CrashReporter
     }
 
     /// <summary>
-    /// Builds a manual log report (user-initiated, no crash).
-    /// </summary>
-    public static string BuildManualReport()
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("## Manual Log Report");
-        sb.AppendLine();
-        sb.AppendLine("_User-initiated log submission (no crash detected)._");
-        sb.AppendLine();
-        sb.Append(CollectSanitizedLogs());
-        return sb.ToString();
-    }
-
-    /// <summary>
     /// Saves the report to a file and returns the path.
     /// Not rate-limited (local file only, no external delivery).
     /// </summary>

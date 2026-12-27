@@ -51,7 +51,7 @@ internal sealed class StatusNotifierWatcherMonitor : IDisposable
         {
             try
             {
-                var connection = Connection.Session;
+                var connection = DBusConnection.Session;
                 await connection.ConnectAsync().ConfigureAwait(false);
                 await WatchOwnerChangesAsync(connection).ConfigureAwait(false);
 
@@ -66,7 +66,7 @@ internal sealed class StatusNotifierWatcherMonitor : IDisposable
         });
     }
 
-    private async Task WatchOwnerChangesAsync(Connection connection)
+    private async Task WatchOwnerChangesAsync(DBusConnection connection)
     {
         var rule = new MatchRule
         {
@@ -87,19 +87,16 @@ internal sealed class StatusNotifierWatcherMonitor : IDisposable
                 reader.ReadString();                 // previous owner
                 return reader.ReadString().Length > 0; // new owner: empty means "gone"
             },
-            (Exception? ex, bool hasOwner, object? _, object? _) =>
+            (Notification<bool> change) =>
             {
-                if (ex != null)
-                {
-                    Logger.Warning(ex, "{Watcher} owner-change watch faulted", WatcherName);
-                    return;
-                }
-
-                SetAvailability(hasOwner);
+                if (change.HasValue)
+                    SetAvailability(change.Value);
+                else
+                    Logger.Warning(change.Exception, "{Watcher} owner-change watch faulted", WatcherName);
             }).ConfigureAwait(false);
     }
 
-    private static async Task<bool> HasOwnerAsync(Connection connection)
+    private static async Task<bool> HasOwnerAsync(DBusConnection connection)
     {
         return await connection.CallMethodAsync(
             CreateNameHasOwnerMessage(connection),
@@ -108,7 +105,7 @@ internal sealed class StatusNotifierWatcherMonitor : IDisposable
     }
 
     // Split out because MessageWriter is a ref struct and cannot live across an await.
-    private static MessageBuffer CreateNameHasOwnerMessage(Connection connection)
+    private static MessageBuffer CreateNameHasOwnerMessage(DBusConnection connection)
     {
         using var writer = connection.GetMessageWriter();
         writer.WriteMethodCallHeader(

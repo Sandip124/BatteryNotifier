@@ -8,10 +8,9 @@
         Width="280" Height="316"
         CanResize="False"
         WindowStartupLocation="CenterScreen"
-        SystemDecorations="Full"
+        WindowDecorations="BorderOnly"
         ShowInTaskbar="False"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaChromeHints="NoChrome"
         ExtendClientAreaTitleBarHeightHint="0"
         TransparencyLevelHint="AcrylicBlur"
         Background="Transparent">

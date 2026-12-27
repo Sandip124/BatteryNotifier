@@ -11,10 +11,9 @@
         MinWidth="300" MinHeight="350"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
-        SystemDecorations="Full"
+        WindowDecorations="BorderOnly"
         ShowInTaskbar="False"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaChromeHints="NoChrome"
         ExtendClientAreaTitleBarHeightHint="0"
         TransparencyLevelHint="AcrylicBlur"
         Background="Transparent">
@@ -46,7 +45,7 @@
         <Border Grid.Row="1" Padding="12,6,12,4">
             <TextBox x:Name="SearchBox"
                      Text="{Binding SearchText, Mode=TwoWay}"
-                     Watermark="Search sounds..."
+                     PlaceholderText="Search sounds..."
                      FontSize="12"
                      Padding="8,6"
                      CornerRadius="8" />
@@ -194,6 +193,7 @@
                 </Button>
                 <Button Grid.Column="2"
                         Command="{Binding SelectCommand}"
+                        IsEnabled="{Binding CanSelect}"
                         Content="{Binding SelectButtonText}"
                         FontSize="12" Padding="14,6"
                         Background="{DynamicResource AppAccentBackground}"

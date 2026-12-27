@@ -4,7 +4,7 @@
         xmlns:controls="clr-namespace:BatteryNotifier.Avalonia.Controls"
         x:Class="BatteryNotifier.Avalonia.Views.NotificationCard"
         x:DataType="vm:NotificationCardViewModel"
-        SystemDecorations="None"
+        WindowDecorations="None"
         TransparencyLevelHint="Transparent"
         Background="Transparent"
         Topmost="True"

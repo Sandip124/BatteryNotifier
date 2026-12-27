@@ -12,55 +12,22 @@ namespace BatteryNotifier.Core.Managers
             _soundManager = soundManager;
         }
 
+        /// <summary>Plays the sound of the alert named by the notification's tag.</summary>
         /// <param name="onSoundStarted">Fired when audio actually starts, or immediately if none plays.</param>
-        public async Task EmitGlobalNotification(NotificationMessageEventArgs notificationMessageEventArgs,
-            Func<Task>? showNotification = null, Action? onSoundStarted = null)
+        public async Task PlayAlertSoundAsync(NotificationMessageEventArgs notification, Action onSoundStarted)
         {
-            if (notificationMessageEventArgs.Type == NotificationType.Inline)
+            var settings = AppSettings.Instance;
+            var sound = settings.Alerts.Find(a => a.Id == notification.Tag)?.Sound;
+            if (string.IsNullOrEmpty(sound))
             {
-                onSoundStarted?.Invoke();
+                onSoundStarted();
                 return;
             }
 
-            if (showNotification != null)
-            {
-                await showNotification().ConfigureAwait(false);
-            }
-
-            // Look up sound from the alert that triggered this notification
-            var tag = notificationMessageEventArgs.Tag;
-            string? sound = null;
-
-            if (!string.IsNullOrEmpty(tag))
-            {
-                var alert = AppSettings.Instance.Alerts.Find(a => a.Id == tag);
-                if (alert != null)
-                {
-                    sound = alert.Sound;
-                }
-            }
-
-            // Fallback to legacy settings for backward compatibility
-            if (string.IsNullOrEmpty(sound))
-            {
-                var settings = AppSettings.Instance;
-                if (tag == Constants.LowBatteryTag)
-                    sound = settings.LowBatteryNotificationMusic;
-                else if (tag == Constants.FullBatteryTag)
-                    sound = settings.FullBatteryNotificationMusic;
-            }
-
-            if (!string.IsNullOrEmpty(sound))
-            {
-                await _soundManager.PlaySoundAsync(sound, loop: true,
-                    durationMs: Constants.NotificationDurationMs,
-                    volumePercent: AppSettings.Instance.AlertVolume,
-                    onStarted: onSoundStarted).ConfigureAwait(false);
-            }
-            else
-            {
-                onSoundStarted?.Invoke();
-            }
+            await _soundManager.PlaySoundAsync(sound, loop: true,
+                durationMs: Constants.NotificationDurationMs,
+                volumePercent: settings.AlertVolume,
+                onStarted: onSoundStarted).ConfigureAwait(false);
         }
 
         public void StopSound() => _soundManager.StopSound();

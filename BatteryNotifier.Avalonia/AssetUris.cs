@@ -11,7 +11,6 @@ internal static class AssetUris
     private const string Base = "avares://BatteryNotifier/Assets";
 
     public static readonly Uri Logo48 = new($"{Base}/battery-notifier-logo-48.png");
-    public static readonly Uri Logo128 = new($"{Base}/battery-notifier-logo-128.png");
     public static readonly Uri LogoIco = new($"{Base}/battery-notifier-logo.ico");
 
     public static readonly Uri MenuBarIconMono = new($"{Base}/battery-notifier-menubar.png");

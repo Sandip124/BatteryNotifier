@@ -21,7 +21,7 @@ public static class SystemDiagnostics
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("SystemDiagnostics");
 
     // External commands each feature depends on — presence explains failures per OS.
-    private static readonly string[] MacTools = ["pmset", "afplay", "osascript", "launchctl", "defaults", "plutil"];
+    private static readonly string[] MacTools = ["pmset", "ioreg", "afplay", "launchctl"];
     private static readonly string[] LinuxTools =
     [
         "paplay", "pw-play", "aplay", "mpv", "ffplay",  // audio backends
@@ -117,8 +117,7 @@ public static class SystemDiagnostics
         new(Environment.OSVersion.Version.ToString(), Environment.Is64BitOperatingSystem);
 
     private static MacInfo CollectMac() =>
-        new(BatteryMonitorService.HasExternalDisplay(),
-            BatteryMonitorService.IsClamshellMode(),
+        new(BatteryMonitorService.IsClamshellMode(),
             SystemStateDetector.HasAccessibilityPermission(),
             ToolAvailability(MacTools));
 
@@ -142,7 +141,7 @@ public static class SystemDiagnostics
         try
         {
             var s = SystemStateDetector.GetSuppressionState();
-            return new RuntimeState(SystemStateDetector.IsDoNotDisturbActive(), s.IsFullscreen);
+            return new RuntimeState(s.IsDoNotDisturb, s.IsFullscreen);
         }
         catch (Exception ex)
         {
@@ -251,7 +250,7 @@ public sealed record WindowsInfo(string OsVersion, bool Is64BitOs);
 
 // ClamshellClosed: lid closed while running (driving an external display on power) 
 public sealed record MacInfo(
-    bool HasExternalDisplay, bool ClamshellClosed, bool AccessibilityPermission,
+    bool ClamshellClosed, bool AccessibilityPermission,
     Dictionary<string, bool> Tools);
 
 public sealed record LinuxInfo(

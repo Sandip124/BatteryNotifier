@@ -43,20 +43,14 @@ public static class Constants
     public const int NotificationDurationMs = 30000;
 
     public const int DefaultNotificationTimeout = 3000;
-    /// <summary>Timeout for quick subprocess queries (battery info, UID lookup).</summary>
-    public const int ProcessTimeoutShortMs = 3000;
-
-    /// <summary>Timeout for heavier subprocess queries (health check, display profiler).</summary>
+    /// <summary>Timeout for subprocess queries.</summary>
     public const int ProcessTimeoutMs = 5000;
 
     /// <summary>Max characters to read from subprocess stdout to prevent OOM.</summary>
     public const int MaxProcessOutputLength = 32768;
 
-    public const string LowBatteryTag = "LowBattery";
-    public const string FullBatteryTag = "FullBattery";
-
-    /// <summary>App data directory (settings, custom sounds, logs).</summary>
-    public static string AppDataDirectory => Path.Combine(
+    /// <summary>App data directory (settings, custom sounds, logs). Tests point it at a temp folder.</summary>
+    public static string AppDataDirectory { get; internal set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppName);
 
     /// <summary>App temp directory (cached built-in sounds, bundled sound extraction).</summary>

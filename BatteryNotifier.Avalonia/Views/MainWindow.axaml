@@ -10,9 +10,8 @@
         x:DataType="vm:MainWindowViewModel"
         Width="400" Height="510"
         CanResize="False"
-        SystemDecorations="Full"
+        WindowDecorations="BorderOnly"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaChromeHints="NoChrome"
         ExtendClientAreaTitleBarHeightHint="-1"
         TransparencyLevelHint="AcrylicBlur"
         Background="Transparent"
@@ -35,7 +34,7 @@
                     ZIndex="1"
                     Background="{DynamicResource AppHeaderBackground}"
                     PointerPressed="TitleBar_PointerPressed">
-                <Grid ColumnDefinitions="32,*,Auto" VerticalAlignment="Center">
+                <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
                     <Image Grid.Column="0" Margin="0,0,10,0" Width="28" Height="28"
                            Source="/Assets/BatteryNotifierLogo.png"
                            RenderOptions.BitmapInterpolationMode="MediumQuality"

@@ -182,7 +182,7 @@ internal sealed class TrayIconService : IDisposable
     {
         global::Avalonia.Threading.Dispatcher.UIThread.UnhandledException += (_, e) =>
         {
-            if (e.Exception is not DBusException) return;
+            if (e.Exception is not DBusErrorReplyException) return;
             if (e.Exception.StackTrace?.Contains("DBusTrayIconImpl", StringComparison.Ordinal) != true) return;
 
             Logger.Warning(e.Exception,
@@ -287,7 +287,7 @@ internal sealed class TrayIconService : IDisposable
         _displayService?.DeliverNotification(notification);
     }
 
-    private void OnPowerLineStatusChanged(object? sender, BatteryStatusEventArgs e)
+    private void OnPowerLineStatusChanged(object? sender, EventArgs e)
     {
         _displayService?.DismissAll();
     }

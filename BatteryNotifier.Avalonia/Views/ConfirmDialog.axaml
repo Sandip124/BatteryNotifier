@@ -9,10 +9,9 @@
         SizeToContent="Height"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
-        SystemDecorations="Full"
+        WindowDecorations="BorderOnly"
         ShowInTaskbar="False"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaChromeHints="NoChrome"
         ExtendClientAreaTitleBarHeightHint="0"
         TransparencyLevelHint="AcrylicBlur"
         Background="Transparent">
