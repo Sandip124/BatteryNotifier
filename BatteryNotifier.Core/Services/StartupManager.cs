@@ -9,18 +9,22 @@ public static class StartupManager
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("StartupManager");
     private static string AppName => Constants.AppName;
 
+    internal static string EntryFolder { get; set; } = SystemEntryFolder();
+
+    internal static string EntryPath => Path.Combine(EntryFolder, EntryName);
+
+    public static bool IsStartupEnabled() => File.Exists(EntryPath);
+
     public static void SetStartup(bool enabled)
     {
         try
         {
-            if (OperatingSystem.IsWindows())
-            {
-                SetWindowsStartup(enabled);
-            }
-            else if (OperatingSystem.IsMacOS())
-            {
-                SetMacStartup(enabled);
-            }
+            // Compat: earlier versions registered a VBScript.
+            if (OperatingSystem.IsWindows()) DeleteEntry(Path.Combine(EntryFolder, $"{AppName}.vbs"));
+
+            if (enabled) WriteEntry();
+            else DeleteEntry(EntryPath);
+
             Logger.Information("Startup {Action} successfully", enabled ? "enabled" : "disabled");
         }
         catch (Exception ex)
@@ -29,70 +33,64 @@ public static class StartupManager
         }
     }
 
-    private static void SetWindowsStartup(bool enabled)
+    private static void DeleteEntry(string path)
     {
-        try
-        {
-            var startupDir = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
-            if (string.IsNullOrEmpty(startupDir)) return;
+        if (File.Exists(path)) File.Delete(path);
+    }
 
-            var lnkFile = Path.Combine(startupDir, $"{AppName}.lnk");
-
-            // Compat: earlier versions registered a VBScript.
-            var oldVbsFile = Path.Combine(startupDir, $"{AppName}.vbs");
-            if (File.Exists(oldVbsFile))
-            {
-                File.Delete(oldVbsFile);
-            }
-
-            if (enabled)
-            {
-                var executablePath = GetExecutablePath();
-                if (string.IsNullOrEmpty(executablePath)) return;
-
+    private static void WriteEntry()
+    {
+        Directory.CreateDirectory(EntryFolder);
 #if WINDOWS
-                CreateShortcut(lnkFile, executablePath);
+        CreateShortcut(EntryPath, ExecutablePath);
+#else
+        // macOS: launchd reads this file at login. launchctl load would start a second instance now, and
+        // launchctl bootout would stop this one.
+        var entry = OperatingSystem.IsMacOS()
+            ? MacLaunchAgent(ExecutablePath, EntryPath)
+            : LinuxAutostart(ExecutablePath);
+        if (!File.Exists(EntryPath) || File.ReadAllText(EntryPath) != entry) File.WriteAllText(EntryPath, entry);
 #endif
-            }
-            else
-            {
-                if (File.Exists(lnkFile))
-                {
-                    File.Delete(lnkFile);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.Error(ex, "Failed to set Windows startup");
-        }
     }
 
-    private static void SetMacStartup(bool enabled)
+    private static string SystemEntryFolder()
     {
-        try
+        if (OperatingSystem.IsWindows()) return Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+        return OperatingSystem.IsMacOS()
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "LaunchAgents")
+            : Path.Combine(Path.GetDirectoryName(Constants.AppDataDirectory)!, "autostart");
+    }
+
+    private static string EntryName
+    {
+        get
         {
-            // macOS: launchd reads this file at login. launchctl load would start a second instance now, and
-            // launchctl bootout would stop this one.
-            if (enabled)
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(MacLaunchAgentPath)!);
-                File.WriteAllText(MacLaunchAgentPath, MacLaunchAgent(GetExecutablePath(), MacLaunchAgentPath));
-            }
-            else
-            {
-                File.Delete(MacLaunchAgentPath);
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.Error(ex, "Failed to set macOS startup");
+            if (OperatingSystem.IsWindows()) return $"{AppName}.lnk";
+            return OperatingSystem.IsMacOS() ? $"com.{AppName.ToLowerInvariant()}.plist" : $"{AppName}.desktop";
         }
     }
 
-    private static string MacLaunchAgentPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-        "Library", "LaunchAgents", $"com.{AppName.ToLowerInvariant()}.plist");
+    // Linux: an AppImage runs from a temporary mount, and only APPIMAGE names the file itself.
+    private static string ExecutablePath =>
+        Environment.GetEnvironmentVariable("APPIMAGE") is { Length: > 0 } appImage && OperatingSystem.IsLinux()
+            ? appImage
+            : Environment.ProcessPath ?? throw new InvalidOperationException("The path of this app is unknown.");
+
+    // Linux: TryExec makes the desktop skip the entry when the app is gone.
+    internal static string LinuxAutostart(string executablePath)
+    {
+        var quoted = string.Concat(executablePath.Select(c => "\"`$\\".Contains(c, StringComparison.Ordinal) ? $"\\{c}" : $"{c}"));
+        return $"""
+            [Desktop Entry]
+            Type=Application
+            Name={AppName}
+            Exec="{EscapeBackslashes(quoted).Replace("%", "%%", StringComparison.Ordinal)}"
+            TryExec={EscapeBackslashes(executablePath)}
+
+            """;
+    }
+
+    private static string EscapeBackslashes(string value) => value.Replace("\\", @"\\", StringComparison.Ordinal);
 
     // macOS: moving an app to the Trash runs none of its code, so the entry removes itself at the next login.
     internal static string MacLaunchAgent(string executablePath, string agentPath) => $"""
@@ -117,72 +115,6 @@ public static class StartupManager
         </dict>
         </plist>
         """;
-
-    public static void UpgradeOldEntry()
-    {
-        try
-        {
-            var isOld = OperatingSystem.IsWindows()
-                ? File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), $"{AppName}.vbs"))
-                : OperatingSystem.IsMacOS() && File.Exists(MacLaunchAgentPath)
-                    && !File.ReadAllText(MacLaunchAgentPath).Contains("/bin/sh", StringComparison.Ordinal);
-            if (isOld) SetStartup(true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Logger.Warning(ex, "Could not read the startup entry");
-        }
-    }
-
-    private static string GetExecutablePath()
-    {
-        var processPath = Environment.ProcessPath;
-        if (!string.IsNullOrEmpty(processPath))
-        {
-            return processPath;
-        }
-
-        return System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty;
-    }
-
-    public static bool IsStartupEnabled()
-    {
-        try
-        {
-            if (OperatingSystem.IsWindows())
-            {
-                return IsWindowsStartupEnabled();
-            }
-            else if (OperatingSystem.IsMacOS())
-            {
-                return File.Exists(MacLaunchAgentPath);
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.Error(ex, "Failed to check startup status");
-        }
-
-        return false;
-    }
-
-    private static bool IsWindowsStartupEnabled()
-    {
-        try
-        {
-            var startupDir = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
-            if (string.IsNullOrEmpty(startupDir)) return false;
-
-            if (File.Exists(Path.Combine(startupDir, $"{AppName}.lnk")))
-                return true;
-
-            return File.Exists(Path.Combine(startupDir, $"{AppName}.vbs"));
-        }
-        catch
-        {
-            return false;
-        }
-    }
 
 #if WINDOWS
     private static void CreateShortcut(string lnkPath, string targetPath)

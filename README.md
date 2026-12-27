@@ -38,7 +38,7 @@ Grab the latest release from [GitHub Releases](https://github.com/Sandip124/Batt
 - **Windows, zip:** turn off **Launch at startup** first, then delete the app folder and `%APPDATA%\BatteryNotifier`.
 - **macOS:** move the app to the Trash. The startup entry removes itself at the next login. To remove your settings too,
   delete `~/Library/Application Support/BatteryNotifier`. With Homebrew, `brew uninstall --zap battery-notifier` removes everything.
-- **Linux:** delete the app and `~/.config/BatteryNotifier`.
+- **Linux:** delete the app, `~/.config/BatteryNotifier` and `~/.config/autostart/BatteryNotifier.desktop`.
 
 ## Build from Source
 

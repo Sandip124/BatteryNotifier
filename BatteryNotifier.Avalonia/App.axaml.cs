@@ -43,7 +43,7 @@ public class App : Application
 
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-            StartupManager.UpgradeOldEntry();
+            StartupManager.SetStartup(settings.LaunchAtStartup);
 
             if (OperatingSystem.IsLinux())
             {

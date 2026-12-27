@@ -86,16 +86,27 @@ jobs:
           -p:IncludeNativeLibrariesForSelfExtract=false
           --output ./publish/${{ matrix.artifact }}
 
-      # ── Windows: The uninstaller must leave nothing behind ──
-      - name: Check uninstall cleanup
+      # ── Windows: The app must register itself at launch, and the uninstaller must leave nothing behind ──
+      - name: Check startup entry and uninstall cleanup
         if: matrix.rid == 'win-x64'
         shell: pwsh
         run: |
           $startup = [Environment]::GetFolderPath('Startup')
           $leftovers = "$env:APPDATA\BatteryNotifier", "$startup\BatteryNotifier.lnk", "$startup\BatteryNotifier.vbs"
-          New-Item -Force $leftovers[1], $leftovers[2], "$env:APPDATA\BatteryNotifier\Logs\app.log" | Out-Null
+          $exe = (Resolve-Path "./publish/${{ matrix.artifact }}/BatteryNotifier.exe").Path
 
-          $hook = Start-Process "./publish/${{ matrix.artifact }}/BatteryNotifier.exe" "--veloapp-uninstall 1.0.0" -PassThru
+          $app = Start-Process $exe -PassThru
+          for ($i = 0; $i -lt 60 -and -not (Test-Path $leftovers[1]); $i++) { Start-Sleep -Milliseconds 500 }
+          Start-Sleep 2
+          if ($app.HasExited) { throw "The app stopped with exit code $($app.ExitCode)" }
+          Stop-Process $app -PassThru | Wait-Process
+          if (-not (Test-Path $leftovers[1])) { throw "The app did not register itself at launch" }
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($leftovers[1]).TargetPath
+          if ($target -ne $exe) { throw "The startup entry starts '$target', not '$exe'" }
+
+          New-Item -Force $leftovers[2], "$env:APPDATA\BatteryNotifier\Logs\app.log" | Out-Null
+
+          $hook = Start-Process $exe "--veloapp-uninstall 1.0.0" -PassThru
           if (-not $hook.WaitForExit(30000)) { $hook.Kill(); throw "The uninstall hook did not finish in 30 seconds" }
 
           $left = $leftovers | Where-Object { Test-Path $_ }
