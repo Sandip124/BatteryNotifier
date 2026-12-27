@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
-using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using BatteryNotifier.Avalonia.ViewModels;
 using BatteryNotifier.Avalonia.Views;
@@ -17,173 +20,171 @@ using Serilog;
 
 namespace BatteryNotifier.Avalonia.Services;
 
-/// <summary>
-/// Avalonia-native notification delivery: screen flash + persistent notification cards.
-/// Dismissing a notification stops sound, clears flash overlays, and closes cards.
-/// </summary>
 public sealed class NotificationDisplayService
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("NotificationDisplayService");
-    private readonly List<NotificationCard> _activeCards = new();
-    private readonly List<ScreenFlashOverlay> _activeOverlays = new();
-    private readonly object _cardsLock = new();
-    private readonly object _overlaysLock = new();
-    private const int CardSpacing = 8;
+    private NotificationCard? _card;
+    private CancellationTokenSource? _playback;
+
+    internal event Action<NotificationCard>? CardShown;
+
+    private readonly List<ScreenFlashOverlay> _flashOverlays = new();
+    private string? _flashScreenSignature;
+    private IDisposable? _flashPoolTeardown;
+    private static readonly TimeSpan FlashPoolIdle = TimeSpan.FromSeconds(60);
     private const int CardMargin = 20;
 
     private NotificationManager? _notificationManager;
 
-    /// <summary>Current instance, set by TrayIconService on init.</summary>
     public static NotificationDisplayService? Current { get; private set; }
 
     public void SetNotificationManager(NotificationManager manager)
     {
         _notificationManager = manager;
         Current = this;
+
+        if (AppSettings.Instance.ScreenFlashEnabled)
+            foreach (var alert in AppSettings.Instance.Alerts)
+                FlashSequenceLibrary.Instance.EnsureGenerated(alert.Sound);
     }
 
-    /// <summary>
-    /// Full notification delivery pipeline: checks DND/fullscreen suppression,
-    /// manages efficiency mode, shows visual notification, and plays sound.
-    /// Call this instead of ShowNotification for battery alert notifications.
-    /// </summary>
+    private void OnScreensChanged(object? sender, EventArgs e)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => OnScreensChanged(sender, e));
+            return;
+        }
+
+        Logger.Information("Display configuration changed — refreshing notification/flash geometry");
+
+        PositionCard();
+        if (_card != null)
+            RefreshFlashPoolGeometry(_card.Screens);
+    }
+
     public void DeliverNotification(NotificationMessageEventArgs notification)
     {
-        if (notification.Type == NotificationType.Inline) return;
-
         if (!Dispatcher.UIThread.CheckAccess())
         {
             Dispatcher.UIThread.Post(() => DeliverNotification(notification));
             return;
         }
 
-        var suppression = SystemStateDetector.GetSuppressionState();
+        var doNotDisturb = SystemStateDetector.IsDoNotDisturbActive();
+        var fullscreen = SystemStateDetector.IsFullscreenAppActive();
         var isCritical = notification.Priority >= NotificationPriority.Critical;
+        var suppressed = (doNotDisturb || fullscreen) && !isCritical;
 
-        Logger.Information("Notification received: tag={Tag} DND={DND} fullscreen={Fullscreen} critical={Critical}",
-            notification.Tag, suppression.IsDoNotDisturb, suppression.IsFullscreen, isCritical);
-
-        if (suppression.ShouldSuppressToast && !isCritical)
-        {
-            Logger.Information("Notification suppressed (DND={DND}, fullscreen={Fullscreen})",
-                suppression.IsDoNotDisturb, suppression.IsFullscreen);
-            return;
-        }
-
-        EfficiencyModeService.Instance.AcquireNormalMode();
+        Logger.Information("Notification received: tag={Tag} DND={DND} fullscreen={Fullscreen} critical={Critical} suppressed={Suppressed}",
+            notification.Tag, doNotDisturb, fullscreen, isCritical, suppressed);
+        if (suppressed) return;
 
         var alert = !string.IsNullOrEmpty(notification.Tag)
             ? AppSettings.Instance.Alerts.Find(a => a.Id == notification.Tag)
             : null;
 
-        ShowNotification(notification, alert);
-
-        if (!suppression.ShouldSuppressSound || isCritical)
-            _ = _notificationManager?.EmitGlobalNotification(notification);
-        else
-            Logger.Information("Sound suppressed by DND");
+        ShowNotification(notification, alert, playSound: true, dismissalTag: notification.Tag);
     }
 
     public void ShowNotification(NotificationMessageEventArgs notification, BatteryAlert? alert,
-        bool playSound = false)
+        bool playSound = false, string? dismissalTag = null, Action? onClosed = null)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => ShowNotification(notification, alert, playSound));
+            Dispatcher.UIThread.Post(() => ShowNotification(notification, alert, playSound, dismissalTag, onClosed));
             return;
         }
 
         var level = (int)BatteryManagerStore.Instance.BatteryLifePercent;
         var color = DetermineColor(alert, level);
-        var title = alert?.Label ?? DetermineTitle(notification.Tag);
+        var title = alert?.Label ?? Constants.AppName;
 
-        // Screen flash (if enabled)
-        if (AppSettings.Instance.ScreenFlashEnabled)
-        {
-            _ = ShowScreenFlashAsync(color);
-        }
-
-        // Play sound if requested (preview mode)
+        CloseCard();
+        ShowCard(title, notification.Message, level, color, dismissalTag, onClosed);
         if (playSound && _notificationManager != null)
         {
-            _ = _notificationManager.EmitGlobalNotification(notification);
+            _playback = new CancellationTokenSource();
+            _ = PlaySoundWithSyncedFlashAsync(notification, alert, color, _playback.Token);
         }
-
-        // Notification card
-        ShowCard(title, notification.Message, level, ColorToHex(color));
-    }
-
-    public void ShowSimpleNotification(string title, string message)
-    {
-        if (!Dispatcher.UIThread.CheckAccess())
+        else
         {
-            Dispatcher.UIThread.Post(() => ShowSimpleNotification(title, message));
-            return;
+            TriggerFlash(color, FlashSequenceLibrary.Instance.Get(alert?.Sound));
+            FlashSequenceLibrary.Instance.EnsureGenerated(alert?.Sound);
         }
-
-        ShowCard(title, message, -1, "#1976D2");
     }
 
-    private static string DetermineTitle(string? tag) => tag switch
+    private static readonly TimeSpan FlashSequenceReadyTimeout = TimeSpan.FromSeconds(3);
+
+    private async Task PlaySoundWithSyncedFlashAsync(NotificationMessageEventArgs notification, BatteryAlert? alert, Color color,
+        CancellationToken cancellation)
     {
-        Constants.LowBatteryTag => "Low Battery",
-        Constants.FullBatteryTag => "Full Battery",
-        _ => Constants.AppName
-    };
+        FlashSequence? sequence = null;
+        if (AppSettings.Instance.ScreenFlashEnabled)
+        {
+            try
+            {
+                sequence = await FlashSequenceLibrary.Instance.GetOrGenerateAsync(alert?.Sound)
+                    .WaitAsync(FlashSequenceReadyTimeout, cancellation).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (TimeoutException ex)
+            {
+                Logger.Debug(ex, "Flash envelope generation for {Sound} took longer than {Timeout} — " +
+                    "using the default pulse for this play", alert?.Sound, FlashSequenceReadyTimeout);
+            }
+        }
+
+        await _notificationManager!.PlayAlertSoundAsync(notification,
+            onSoundStarted: () => Dispatcher.UIThread.Post(() =>
+            {
+                if (!cancellation.IsCancellationRequested) TriggerFlash(color, sequence);
+            }), cancellation).ConfigureAwait(false);
+    }
+
+    private void TriggerFlash(Color color, FlashSequence? sequence)
+    {
+        if (!AppSettings.Instance.ScreenFlashEnabled) return;
+        ShowScreenFlash(color, sequence);
+    }
 
     private static Color DetermineColor(BatteryAlert? alert, int level)
     {
-        // Use user-configured flash color if set
-        if (alert?.FlashColor is { } hex && !string.IsNullOrEmpty(hex))
-        {
-            try { return Color.Parse(hex); }
-            catch { /* fall through to defaults */ }
-        }
+        if (Color.TryParse(alert?.FlashColor, out var chosen)) return chosen;
 
-        if (alert != null)
+        return alert?.Tone switch
         {
-            // Low range alerts → amber/red, high range alerts → green
-            if (alert.UpperBound <= 50)
-                return level <= 10 ? Color.Parse("#EF5350") : Color.Parse("#FFA726");
-            if (alert.LowerBound >= 50)
-                return Color.Parse("#66BB6A");
-        }
-
-        if (level <= 10) return Color.Parse("#EF5350");
-        if (level <= 30) return Color.Parse("#FFA726");
-        return Color.Parse("#66BB6A");
+            AlertTone.Full => AlertAccent.Green,
+            AlertTone.Low => level <= 10 ? AlertAccent.Red : AlertAccent.Amber,
+            _ => LevelColor(level),
+        };
     }
 
-    private static string ColorToHex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+    private static Color LevelColor(int level)
+    {
+        if (level <= 10) return AlertAccent.Red;
+        if (level <= 30) return AlertAccent.Amber;
+        return AlertAccent.Green;
+    }
 
-    private async Task ShowScreenFlashAsync(Color color)
+    private void ShowScreenFlash(Color color, FlashSequence? sequence,
+        int durationMs = Constants.NotificationDurationMs)
     {
         try
         {
-            if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
-                return;
+            if (_card == null) return;
 
-            var screens = desktop.MainWindow?.Screens;
-            if (screens == null) return;
+            _flashPoolTeardown?.Dispose();
+            _flashPoolTeardown = null;
 
-            foreach (var screen in screens.All)
+            EnsureFlashPool(_card.Screens);
+            foreach (var overlay in _flashOverlays)
             {
-                var overlay = new ScreenFlashOverlay
-                {
-                    Width = screen.Bounds.Width / screen.Scaling,
-                    Height = screen.Bounds.Height / screen.Scaling,
-                    Position = screen.Bounds.Position
-                };
-
-                lock (_overlaysLock) { _activeOverlays.Add(overlay); }
-
-                overlay.Closed += (_, _) =>
-                {
-                    lock (_overlaysLock) { _activeOverlays.Remove(overlay); }
-                };
-
                 overlay.Show();
-                _ = overlay.FlashAsync(color);
+                overlay.Flash(color, durationMs, sequence);
             }
         }
         catch (Exception ex)
@@ -192,22 +193,99 @@ public sealed class NotificationDisplayService
         }
     }
 
-    private void ShowCard(string title, string message, int level, string accentColor)
+    private void EnsureFlashPool(Screens screens)
+    {
+        var all = screens.All;
+        var signature = BuildScreenSignature(all);
+
+        if (signature == _flashScreenSignature && _flashOverlays.Count == all.Count)
+            return;
+
+        foreach (var stale in _flashOverlays)
+            stale.Close();
+        _flashOverlays.Clear();
+
+        foreach (var screen in all)
+        {
+            var overlay = new ScreenFlashOverlay();
+            ApplyScreenGeometry(overlay, screen);
+            _flashOverlays.Add(overlay);
+            Logger.Information("Flash overlay created: {Width}x{Height} pos {Pos}",
+                overlay.Width, overlay.Height, overlay.Position);
+        }
+
+        _flashScreenSignature = signature;
+    }
+
+    private void RefreshFlashPoolGeometry(Screens screens)
+    {
+        if (_flashOverlays.Count == 0)
+            return;
+
+        var all = screens.All;
+
+        if (_flashOverlays.Count != all.Count)
+        {
+            foreach (var stale in _flashOverlays)
+                stale.Close();
+            _flashOverlays.Clear();
+            _flashScreenSignature = null;
+            _flashPoolTeardown?.Dispose();
+            _flashPoolTeardown = null;
+            return;
+        }
+
+        for (int i = 0; i < all.Count; i++)
+            ApplyScreenGeometry(_flashOverlays[i], all[i]);
+
+        _flashScreenSignature = BuildScreenSignature(all);
+    }
+
+    private static void ApplyScreenGeometry(ScreenFlashOverlay overlay, Screen screen)
+    {
+        var scaling = SafeScaling(screen);
+        overlay.Width = screen.Bounds.Width / scaling;
+        overlay.Height = screen.Bounds.Height / scaling;
+        overlay.Position = screen.Bounds.Position;
+    }
+
+    private static string BuildScreenSignature(IReadOnlyList<Screen> screens) =>
+        string.Join("|", screens.Select(s => $"{s.Bounds.X},{s.Bounds.Y},{s.Bounds.Width},{s.Bounds.Height},{s.Scaling}"));
+
+    private static double SafeScaling(Screen screen)
+    {
+        var scaling = screen.Scaling;
+        return double.IsFinite(scaling) && scaling > 0 ? scaling : 1.0;
+    }
+
+    private void ShowCard(string title, string message, int level, Color accentColor,
+        string? dismissalTag = null, Action? onClosed = null)
     {
         try
         {
-            // Dismiss existing card before showing a new one (single instance)
-            DismissAllCards();
+            var card = new NotificationCard { DataContext = new NotificationCardViewModel(title, message, level, accentColor) };
+            card.Silenced += () => SilenceIfCurrent(card);
+            card.Dismissed += userInitiated =>
+            {
+                SilenceIfCurrent(card);
+                if (userInitiated && !string.IsNullOrEmpty(dismissalTag))
+                    AlertEvaluationService.Instance.RecordClosedByUser(dismissalTag);
+            };
+            card.Screens.Changed += OnScreensChanged;
+            card.Closed += (_, _) =>
+            {
+                card.Screens.Changed -= OnScreensChanged;
+                onClosed?.Invoke();
+                if (_card != card) return;
+                _card = null;
+                EfficiencyModeService.SetNotificationVisible(false);
+            };
 
-            var card = new NotificationCard();
-            var vm = new NotificationCardViewModel(
-                title, message, level, accentColor,
-                onDismiss: () => DismissNotification(card));
-            card.DataContext = vm;
-
-            lock (_cardsLock) { _activeCards.Add(card); }
-
-            PositionCards();
+            _card = card;
+            CardShown?.Invoke(card);
+            EfficiencyModeService.SetNotificationVisible(true);
+            card.SetAnchor(AppSettings.Instance.NotificationPosition);
+            PositionCard();
             card.Show();
         }
         catch (Exception ex)
@@ -216,50 +294,23 @@ public sealed class NotificationDisplayService
         }
     }
 
-    /// <summary>
-    /// Dismisses a single notification card and stops all associated effects (sound + flash).
-    /// </summary>
-    private void DismissNotification(NotificationCard card)
+    private void SilenceIfCurrent(NotificationCard card)
     {
-        if (!Dispatcher.UIThread.CheckAccess())
-        {
-            Dispatcher.UIThread.Post(() => DismissNotification(card));
-            return;
-        }
+        if (_card == card) Silence();
+    }
 
-        // Remove and close the card
-        lock (_cardsLock) { _activeCards.Remove(card); }
-        card.Close();
-        PositionCards();
-
-        // Stop sound
-        _notificationManager?.StopSound();
-
-        // Clear all flash overlays
+    private void Silence()
+    {
+        _playback?.Cancel();
+        _playback?.Dispose();
+        _playback = null;
         ClearOverlays();
-
-        // Release efficiency mode hold
-        EfficiencyModeService.Instance.ReleaseNormalMode();
     }
 
-    private void DismissAllCards()
+    private void CloseCard()
     {
-        List<NotificationCard> cards;
-        lock (_cardsLock)
-        {
-            cards = new List<NotificationCard>(_activeCards);
-            _activeCards.Clear();
-        }
-
-        foreach (var card in cards)
-        {
-            card.Close();
-        }
-    }
-
-    public void DismissCard(NotificationCard card)
-    {
-        DismissNotification(card);
+        Silence();
+        _card?.Close();
     }
 
     public void DismissAll()
@@ -270,87 +321,78 @@ public sealed class NotificationDisplayService
             return;
         }
 
-        List<NotificationCard> cards;
-        lock (_cardsLock)
-        {
-            cards = new List<NotificationCard>(_activeCards);
-            _activeCards.Clear();
-        }
-
-        foreach (var card in cards)
-        {
-            card.Close();
-        }
-
-        // Stop sound + clear overlays
-        _notificationManager?.StopSound();
-        ClearOverlays();
+        CloseCard();
     }
 
     private void ClearOverlays()
     {
-        List<ScreenFlashOverlay> overlays;
-        lock (_overlaysLock)
-        {
-            overlays = new List<ScreenFlashOverlay>(_activeOverlays);
-            _activeOverlays.Clear();
-        }
-
-        foreach (var overlay in overlays)
-        {
+        foreach (var overlay in _flashOverlays)
             overlay.StopFlash();
-        }
+
+        _flashPoolTeardown?.Dispose();
+        _flashPoolTeardown = DispatcherTimer.RunOnce(TeardownFlashPool, FlashPoolIdle);
     }
 
-    private void PositionCards()
+    private void TeardownFlashPool()
     {
-        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
-            return;
-
-        var screen = desktop.MainWindow?.Screens.Primary;
-        if (screen == null) return;
-
-        var workArea = screen.WorkingArea;
-        var scaling = screen.Scaling;
-        var position = AppSettings.Instance.NotificationPosition;
-
-        var areaX = (int)(workArea.X / scaling);
-        var areaY = (int)(workArea.Y / scaling);
-        var areaW = (int)(workArea.Width / scaling);
-        var areaH = (int)(workArea.Height / scaling);
-
-        lock (_cardsLock)
-        {
-            var isBottom = position is NotificationPosition.BottomLeft
-                or NotificationPosition.BottomCenter
-                or NotificationPosition.BottomRight;
-
-            // Stack direction: top positions stack downward, bottom positions stack upward
-            var offset = CardMargin;
-
-            for (int i = 0; i < _activeCards.Count; i++)
-            {
-                var card = _activeCards[i];
-                var cardW = (int)card.Width;
-                var cardH = (int)card.Height;
-
-                var x = position switch
-                {
-                    NotificationPosition.TopLeft or NotificationPosition.BottomLeft
-                        => areaX + CardMargin,
-                    NotificationPosition.TopRight or NotificationPosition.BottomRight
-                        => areaX + areaW - cardW - CardMargin,
-                    _ // Center
-                        => areaX + (areaW - cardW) / 2,
-                };
-
-                var y = isBottom
-                    ? areaY + areaH - cardH - offset
-                    : areaY + offset;
-
-                card.Position = new PixelPoint(x, y);
-                offset += cardH + CardSpacing;
-            }
-        }
+        _flashPoolTeardown = null;
+        foreach (var overlay in _flashOverlays)
+            overlay.Close();
+        _flashOverlays.Clear();
+        _flashScreenSignature = null;
     }
+
+    private void PositionCard()
+    {
+        var screen = _card?.Screens.Primary;
+        if (_card == null || screen == null) return;
+
+        var area = screen.WorkingArea;
+        var scaling = SafeScaling(screen);
+        _card.Position = ComputeCardPosition(area, AppSettings.Instance.NotificationPosition,
+            GetScaledCardSize(_card, scaling), margin: (int)Math.Round(CardMargin * scaling));
+    }
+
+    private static PixelSize GetScaledCardSize(NotificationCard card, double scaling) => new(
+        (int)Math.Round(card.Width * scaling),
+        (int)Math.Round(card.Height * scaling));
+
+    internal static PixelPoint ComputeCardPosition(PixelRect area, NotificationPosition position,
+        PixelSize cardSize, int margin)
+    {
+        var (x, y) = ComputeUnclampedPosition(area, position, cardSize, margin);
+
+        x = ClampToRange(x, area.X, area.Width, cardSize.Width);
+        y = ClampToRange(y, area.Y, area.Height, cardSize.Height);
+
+        return new PixelPoint(x, y);
+    }
+
+    private static (int X, int Y) ComputeUnclampedPosition(PixelRect area, NotificationPosition position,
+        PixelSize cardSize, int margin)
+    {
+        var x = position switch
+        {
+            NotificationPosition.TopLeft or NotificationPosition.BottomLeft
+                => area.X + margin,
+            NotificationPosition.TopRight or NotificationPosition.BottomRight
+                => area.X + area.Width - cardSize.Width - margin,
+            _
+                => area.X + (area.Width - cardSize.Width) / 2,
+        };
+
+        var y = IsBottomPosition(position)
+            ? area.Y + area.Height - cardSize.Height - margin
+            : area.Y + margin;
+
+        return (x, y);
+    }
+
+    private static bool IsBottomPosition(NotificationPosition position) =>
+        position is NotificationPosition.BottomLeft
+            or NotificationPosition.BottomCenter
+            or NotificationPosition.BottomRight;
+
+    private static int ClampToRange(int value, int areaStart, int areaLength, int itemLength) =>
+        Math.Clamp(value, areaStart, Math.Max(areaStart, areaStart + areaLength - itemLength));
 }

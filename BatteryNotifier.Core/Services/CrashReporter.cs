@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using BatteryNotifier.Core.Logger;
@@ -7,38 +6,20 @@ using Serilog;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Handles crash detection, log collection, and user-initiated error reporting.
-///
-/// Security:
-/// - Rate limiting: max 1 report per hour (persisted to disk)
-/// - Crash marker validation: HMAC signature prevents injection of fake crash reports
-/// - Content sanitization: markdown/HTML stripped, PII removed, content length bounded
-/// - Delivery: opens a pre-filled GitHub issue in the browser — user reviews before submitting
-/// </summary>
 public static class CrashReporter
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("CrashReporter");
 
     private const string CrashMarkerFileName = ".crash-report";
-    private const string CrashMarkerSigFileName = ".crash-report.sig";
     private const int MaxLogLines = 200;
-    private const int MaxLogFileSize = 512 * 1024; // 512 KB per file
-    private const int MaxCrashMarkerSize = 64 * 1024; // 64 KB
-    private const int MaxLineLength = 500; // Truncate individual lines
+    private const int MaxLogFileSize = 512 * 1024;
+    private const int MaxCrashMarkerSize = 64 * 1024;
+    private const int MaxLineLength = 500;
 
     private static string DataDirectory => Constants.AppDataDirectory;
 
     private static string CrashMarkerPath => Path.Combine(DataDirectory, CrashMarkerFileName);
-    private static string CrashMarkerSigPath => Path.Combine(DataDirectory, CrashMarkerSigFileName);
 
-    // ── Crash Marker (HMAC-signed) ───────────────────────────────
-
-    /// <summary>
-    /// Write a crash marker file so the next launch knows a crash occurred.
-    /// The marker is HMAC-signed with the settings key to prevent injection
-    /// of fake crash reports by writing arbitrary files to the data directory.
-    /// </summary>
     public static void WriteCrashMarker(Exception? exception)
     {
         try
@@ -57,82 +38,44 @@ public static class CrashReporter
                 content.AppendLine(SanitizeException(exception));
             }
 
-            var markerContent = content.ToString();
-            File.WriteAllText(CrashMarkerPath, markerContent);
-
-            // Sign the marker so we can verify it wasn't tampered with
-            var signature = ComputeHmac(markerContent);
-            File.WriteAllText(CrashMarkerSigPath, signature);
+            File.WriteAllText(CrashMarkerPath, content.ToString());
         }
-        catch
+        catch (Exception ex)
         {
-            // Best effort — we're already crashing
+            Logger.Warning(ex, "Could not write the crash marker");
         }
     }
 
-    /// <summary>
-    /// Check if a crash marker exists from a previous session.
-    /// Validates the HMAC signature to reject injected/tampered markers.
-    /// Returns the crash details or null if no crash occurred.
-    /// </summary>
     public static string? DetectPreviousCrash()
     {
         try
         {
             if (!File.Exists(CrashMarkerPath)) return null;
 
-            // Size guard — reject suspiciously large markers
             var fileInfo = new FileInfo(CrashMarkerPath);
             if (fileInfo.Length > MaxCrashMarkerSize)
             {
-                CleanupCrashMarker();
+                DeleteFileQuietly(CrashMarkerPath);
                 return null;
             }
 
             var content = File.ReadAllText(CrashMarkerPath);
-
-            // Verify HMAC signature — rejects injected or tampered markers
-            if (File.Exists(CrashMarkerSigPath))
-            {
-                var expectedSig = File.ReadAllText(CrashMarkerSigPath).Trim();
-                var actualSig = ComputeHmac(content);
-
-                if (!CryptographicOperations.FixedTimeEquals(
-                        Encoding.UTF8.GetBytes(expectedSig),
-                        Encoding.UTF8.GetBytes(actualSig)))
-                {
-                    CleanupCrashMarker();
-                    return null;
-                }
-            }
-            else
-            {
-                CleanupCrashMarker();
-                return null;
-            }
-
-            CleanupCrashMarker();
+            DeleteFileQuietly(CrashMarkerPath);
             return content;
         }
         catch (Exception ex)
         {
             Logger.Warning(ex, "Failed to read crash marker");
-            CleanupCrashMarker();
+            DeleteFileQuietly(CrashMarkerPath);
             return null;
         }
-    }
-
-    private static void CleanupCrashMarker()
-    {
-        DeleteFileQuietly(CrashMarkerPath);
-        DeleteFileQuietly(CrashMarkerSigPath);
     }
 
     private static void DeleteFileQuietly(string path)
     {
         try
         {
-            if (File.Exists(path)) File.Delete(path);
+            File.Delete(path);
         }
         catch (Exception ex)
         {
@@ -140,37 +83,6 @@ public static class CrashReporter
         }
     }
 
-    /// <summary>
-    /// Computes HMAC-SHA256 of content using the settings encryption key.
-    /// This ties crash marker authenticity to the same key used for settings,
-    /// so only this app instance (with access to .settings.key) can create valid markers.
-    /// </summary>
-    private static string ComputeHmac(string content)
-    {
-        var keyPath = Path.Combine(Constants.AppDataDirectory, ".settings.key");
-
-        byte[] key;
-        if (File.Exists(keyPath))
-        {
-            key = File.ReadAllBytes(keyPath);
-        }
-        else
-        {
-            // Fallback — use a deterministic key from machine-specific data
-            key = SHA256.HashData(Encoding.UTF8.GetBytes(
-                Environment.MachineName + Environment.UserName + Constants.AppName));
-        }
-
-        var contentBytes = Encoding.UTF8.GetBytes(content);
-        var hmac = HMACSHA256.HashData(key, contentBytes);
-        return Convert.ToHexStringLower(hmac);
-    }
-
-    // ── Log Collection ───────────────────────────────────────────
-
-    /// <summary>
-    /// Collects recent log entries, sanitized of PII and markdown, ready for sharing.
-    /// </summary>
     public static string CollectSanitizedLogs()
     {
         var sb = new StringBuilder();
@@ -195,10 +107,8 @@ public static class CrashReporter
         {
             if (!Directory.Exists(logDir)) return;
 
-            // Find the most recent log file matching the prefix.
-            // Validate filename format to prevent directory traversal via crafted filenames.
             var logFile = Directory.GetFiles(logDir, $"{prefix}*.log")
-                .Where(f => Regex.IsMatch(Path.GetFileName(f), @"^(app|errors)-\d{8}\.log$", RegexOptions.None, TimeSpan.FromSeconds(1)))
+                .Where(f => Regex.IsMatch(Path.GetFileName(f), @"^(?:app|errors)-\d{8}\.log$", RegexOptions.None, TimeSpan.FromSeconds(1)))
                 .OrderByDescending(File.GetLastWriteTimeUtc)
                 .FirstOrDefault();
 
@@ -254,72 +164,49 @@ public static class CrashReporter
         }
     }
 
-    // ── Content Sanitization ─────────────────────────────────────
-
-    /// <summary>
-    /// Strips PII from a log line AND neutralizes markdown/HTML injection.
-    /// Log entries may contain user-controlled data (file paths from settings,
-    /// notification messages) that could embed malicious markdown links,
-    /// images, or HTML in the GitHub issue body.
-    /// </summary>
     private static string SanitizeLine(string line)
     {
-        // Truncate long lines (prevents single-line content bombs)
         if (line.Length > MaxLineLength)
             line = line[..MaxLineLength] + "…";
 
-        // PII removal
         var timeout = TimeSpan.FromSeconds(1);
         line = Regex.Replace(line, @"[A-Z]:\\Users\\[^\\]+", @"<drive>:\Users\<user>", RegexOptions.IgnoreCase, timeout);
         line = Regex.Replace(line, @"/(?:home|Users)/[^/\s]+", "/<home>/<user>", RegexOptions.None, timeout);
         line = Regex.Replace(line, @"MachineName"":\s*""[^""]+""", @"MachineName"": ""<redacted>""", RegexOptions.None, timeout);
         line = Regex.Replace(line, @"AppId"":\s*""[0-9a-f\-]{36}""", @"AppId"": ""<redacted>""", RegexOptions.IgnoreCase, timeout);
 
-        // Markdown/HTML injection prevention
-        // Inside ``` code fences most markdown is neutralized, but defense-in-depth:
         line = NeutralizeMarkdown(line);
 
         return line;
     }
 
-    /// <summary>
-    /// Neutralizes markdown and HTML constructs that could render as
-    /// clickable links, images, or formatted content in a GitHub issue.
-    /// </summary>
     private static string NeutralizeMarkdown(string text)
     {
         var timeout = TimeSpan.FromSeconds(1);
 
-        // Remove HTML tags entirely
         text = Regex.Replace(text, @"<[^>]+>", "", RegexOptions.None, timeout);
+        text = text.Replace("<", "<\u200B", StringComparison.Ordinal);
 
-        // Neutralize markdown links: [text](url) → [text](url)
-        // Replace the outer brackets to break the link syntax
-        text = Regex.Replace(text, @"\[([^\]]*)\]\(([^)]*)\)", "⟦$1⟧($2)", RegexOptions.None, timeout);
+        text = Regex.Replace(text, @"\[(?<text>[^\]]*)\]\((?<url>[^)]*)\)", "⟦${text}⟧(${url})", RegexOptions.None, timeout);
 
-        // Neutralize markdown images: ![alt](url)
-        text = Regex.Replace(text, @"!\[([^\]]*)\]\(([^)]*)\)", "⟦img:$1⟧($2)", RegexOptions.None, timeout);
+        text = Regex.Replace(text, @"!\[(?<text>[^\]]*)\]\((?<url>[^)]*)\)", "⟦img:${text}⟧(${url})", RegexOptions.None, timeout);
 
-        // Neutralize bare URLs that GitHub auto-links (outside of code fences)
-        // We only do this for http/https — file:// and other schemes are already in code blocks
-        var urlRegex = new Regex(@"https?://\S+", RegexOptions.None, timeout);
+        text = text.Replace("](", "]\u200B(", StringComparison.Ordinal);
+
+        var urlRegex = new Regex(@"(?:https?://|www\.)\S*", RegexOptions.IgnoreCase, timeout);
         text = urlRegex.Replace(text, match =>
         {
             var url = match.Value;
-            // Allow our own repo URL through
             if (url.StartsWith(Constants.SourceRepositoryUrl, StringComparison.OrdinalIgnoreCase))
                 return url;
-            // Break auto-linking by inserting a zero-width space after the protocol
-            return url.Replace("://", ":/\u200B/");
+            // GitHub: a zero-width space stops a URL from becoming a link.
+            return url.Replace("://", ":/\u200B/", StringComparison.Ordinal)
+                .Replace("www.", "www\u200B.", StringComparison.OrdinalIgnoreCase);
         });
 
         return text;
     }
 
-    /// <summary>
-    /// Sanitizes a single content value (OS description, error message, etc.)
-    /// for safe inclusion in the report.
-    /// </summary>
     private static string SanitizeContent(string value)
     {
         if (string.IsNullOrEmpty(value)) return string.Empty;
@@ -328,9 +215,6 @@ public static class CrashReporter
         return NeutralizeMarkdown(value);
     }
 
-    /// <summary>
-    /// Sanitizes an exception's stack trace and message.
-    /// </summary>
     private static string SanitizeException(Exception exception)
     {
         var sb = new StringBuilder();
@@ -355,19 +239,12 @@ public static class CrashReporter
         return sb.ToString();
     }
 
-    // ── Report Generation ────────────────────────────────────────
-
-    /// <summary>
-    /// Builds a crash report combining crash details and recent logs.
-    /// </summary>
     public static string BuildCrashReport(string crashDetails)
     {
         var sb = new StringBuilder();
         sb.AppendLine("## Crash Report");
         sb.AppendLine();
         sb.AppendLine("```");
-        // Re-sanitize the crash details even though they were sanitized at write time,
-        // because the marker file could have been modified between write and read.
         foreach (var line in crashDetails.Split('\n'))
             sb.AppendLine(SanitizeLine(line.TrimEnd()));
         sb.AppendLine("```");
@@ -376,24 +253,6 @@ public static class CrashReporter
         return sb.ToString();
     }
 
-    /// <summary>
-    /// Builds a manual log report (user-initiated, no crash).
-    /// </summary>
-    public static string BuildManualReport()
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("## Manual Log Report");
-        sb.AppendLine();
-        sb.AppendLine("_User-initiated log submission (no crash detected)._");
-        sb.AppendLine();
-        sb.Append(CollectSanitizedLogs());
-        return sb.ToString();
-    }
-
-    /// <summary>
-    /// Saves the report to a file and returns the path.
-    /// Not rate-limited (local file only, no external delivery).
-    /// </summary>
     public static string SaveReportToFile(string report)
     {
         try
@@ -406,7 +265,6 @@ public static class CrashReporter
 
             File.WriteAllText(filePath, report);
 
-            // Clean up old reports (keep last 10)
             var oldReports = Directory.GetFiles(reportsDir, "report-*.md")
                 .OrderByDescending(f => f)
                 .Skip(10);
@@ -423,5 +281,4 @@ public static class CrashReporter
             return string.Empty;
         }
     }
-
 }

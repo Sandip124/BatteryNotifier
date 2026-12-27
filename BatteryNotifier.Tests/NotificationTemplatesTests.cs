@@ -5,12 +5,12 @@ namespace BatteryNotifier.Tests;
 public class NotificationTemplatesTests
 {
     [Theory]
-    [InlineData(5, 0)]   // Critical, first
-    [InlineData(10, 1)]  // Critical, second
-    [InlineData(15, 0)]  // Very low, first
-    [InlineData(20, 2)]  // Very low, third
-    [InlineData(30, 0)]  // Mild, first
-    [InlineData(25, 3)]  // Mild, final
+    [InlineData(5, 0)]
+    [InlineData(10, 1)]
+    [InlineData(15, 0)]
+    [InlineData(20, 2)]
+    [InlineData(30, 0)]
+    [InlineData(25, 3)]
     public void GetLowBatteryMessage_ContainsBatteryLevel(int level, int escalation)
     {
         var message = NotificationTemplates.GetLowBatteryMessage(level, escalation);
@@ -20,12 +20,12 @@ public class NotificationTemplatesTests
     }
 
     [Theory]
-    [InlineData(100, 0)]  // Complete, first
-    [InlineData(100, 2)]  // Complete, third
-    [InlineData(98, 0)]   // Nearly full, first
-    [InlineData(97, 1)]   // Nearly full, second
-    [InlineData(90, 0)]   // Above threshold, first
-    [InlineData(85, 3)]   // Above threshold, final
+    [InlineData(100, 0)]
+    [InlineData(100, 2)]
+    [InlineData(98, 0)]
+    [InlineData(97, 1)]
+    [InlineData(90, 0)]
+    [InlineData(85, 3)]
     public void GetFullBatteryMessage_ContainsBatteryLevel(int level, int escalation)
     {
         var message = NotificationTemplates.GetFullBatteryMessage(level, escalation);
@@ -34,16 +34,32 @@ public class NotificationTemplatesTests
         Assert.False(string.IsNullOrWhiteSpace(message));
     }
 
+    [Theory]
+    [InlineData(5)]
+    [InlineData(15)]
+    [InlineData(30)]
+    [InlineData(85)]
+    [InlineData(98)]
+    [InlineData(100)]
+    public void Messages_StayCalm(int level)
+    {
+        var messages = from escalation in Enumerable.Range(0, 4)
+                       from _ in Enumerable.Range(0, 20)
+                       select level < 50
+                           ? NotificationTemplates.GetLowBatteryMessage(level, escalation)
+                           : NotificationTemplates.GetFullBatteryMessage(level, escalation);
+
+        Assert.All(messages, message => Assert.DoesNotContain("!", message, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void GetLowBatteryMessage_CriticalLevel_HasUrgentTone()
     {
-        // At 5%, messages should be urgent regardless of escalation
         var messages = Enumerable.Range(0, 20)
             .Select(_ => NotificationTemplates.GetLowBatteryMessage(5, 0))
             .Distinct()
             .ToList();
 
-        // All messages should contain urgent keywords
         Assert.All(messages, m =>
             Assert.True(
                 m.Contains("critical", StringComparison.OrdinalIgnoreCase) ||
@@ -61,7 +77,6 @@ public class NotificationTemplatesTests
             .Distinct()
             .ToList();
 
-        // Mild messages should NOT contain "critical" or "urgent"
         Assert.All(messages, m =>
             Assert.DoesNotContain("critical", m, StringComparison.OrdinalIgnoreCase));
     }
@@ -69,7 +84,6 @@ public class NotificationTemplatesTests
     [Fact]
     public void GetLowBatteryMessage_HighEscalation_ClampedGracefully()
     {
-        // Escalation way beyond max should not throw
         var message = NotificationTemplates.GetLowBatteryMessage(15, 100);
         Assert.False(string.IsNullOrWhiteSpace(message));
     }
@@ -84,7 +98,6 @@ public class NotificationTemplatesTests
     [Fact]
     public void GetLowBatteryMessage_DifferentLevels_ProduceDifferentTemplates()
     {
-        // Collect all possible messages for critical vs mild to verify they're distinct pools
         var criticalMessages = Enumerable.Range(0, 50)
             .Select(_ => NotificationTemplates.GetLowBatteryMessage(5, 0))
             .Distinct()
@@ -95,7 +108,6 @@ public class NotificationTemplatesTests
             .Distinct()
             .ToHashSet();
 
-        // The two sets should not overlap (different level = different templates)
         Assert.Empty(criticalMessages.Intersect(mildMessages));
     }
 }

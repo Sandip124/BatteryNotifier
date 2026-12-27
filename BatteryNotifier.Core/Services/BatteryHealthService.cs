@@ -1,6 +1,8 @@
-using System.Diagnostics;
 using System.Globalization;
+#if WINDOWS
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+#endif
 using System.Text.RegularExpressions;
 using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Models;
@@ -9,77 +11,83 @@ using Serilog;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Polls battery health metrics at 60s intervals.
-/// Windows: WMI root\WMI classes. macOS: ioreg -r -c AppleSmartBattery.
-/// </summary>
 public sealed class BatteryHealthService : IDisposable
 {
-    private static readonly Lazy<BatteryHealthService> _instance = new(() => new BatteryHealthService());
-    public static BatteryHealthService Instance => _instance.Value;
+    private static readonly Lazy<BatteryHealthService> LazyInstance = new(() => new BatteryHealthService());
+    public static BatteryHealthService Instance => LazyInstance.Value;
 
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("BatteryHealthService");
-    private CancellationTokenSource? _cts;
+    private readonly Func<BatteryHealthInfo> _fetch;
+    private readonly SemaphoreSlim _wake = new(0);
+    private readonly CancellationTokenSource _cts = new();
+    private bool _started;
     private bool _disposed;
-    private bool _activePolling;
+    private volatile bool _activePolling;
 
-    /// <summary>Background poll every 15 min. Active poll every 30s when dashboard is open.</summary>
     private static readonly TimeSpan BackgroundInterval = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan ActiveInterval = TimeSpan.FromSeconds(30);
+
+    internal TimeSpan FirstRetry { get; init; } = TimeSpan.FromSeconds(10);
 
     public BatteryHealthInfo? LatestHealth { get; private set; }
     public event EventHandler<BatteryHealthInfo>? HealthUpdated;
 
-    private BatteryHealthService()
+    private BatteryHealthService() : this(FetchHealthInfo) { }
+
+    internal BatteryHealthService(Func<BatteryHealthInfo> fetch) => _fetch = fetch;
+
+    public void Start()
     {
-        _cts = new CancellationTokenSource();
-        _ = RunPollingAsync(_cts.Token);
+        if (_started) return;
+        _started = true;
+        _ = Task.Run(() => RunPollingAsync(_cts.Token), _cts.Token);
     }
 
-    /// <summary>
-    /// Call when the health dashboard becomes visible — switches to 30s active polling.
-    /// </summary>
     public void SetActivePolling(bool active)
     {
         _activePolling = active;
+        if (active) _wake.Release();
     }
 
     private async Task RunPollingAsync(CancellationToken ct)
     {
-        // Delay initial fetch so it doesn't block app startup
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
-            FetchAndPublish();
-        }
-        catch (OperationCanceledException) { return; }
-        catch (Exception ex) { Logger.Warning(ex, "Initial health check failed"); }
-
-        // Adaptive polling loop
-        while (!ct.IsCancellationRequested)
-        {
-            try
+            // Windows: the battery driver can still be starting when the app opens at login.
+            if (!TryRefresh())
             {
-                var interval = _activePolling ? ActiveInterval : BackgroundInterval;
-                await Task.Delay(interval, ct).ConfigureAwait(false);
-                FetchAndPublish();
+                await _wake.WaitAsync(FirstRetry, ct).ConfigureAwait(false);
+                TryRefresh();
             }
-            catch (OperationCanceledException) { break; }
-            catch (Exception ex) { Logger.Warning(ex, "Health poll failed"); }
+
+            while (true)
+            {
+                await _wake.WaitAsync(_activePolling ? ActiveInterval : BackgroundInterval, ct).ConfigureAwait(false);
+                TryRefresh();
+            }
+        }
+        catch (OperationCanceledException ex)
+        {
+            Logger.Verbose(ex, "Health polling stopped");
         }
     }
 
-    private void FetchAndPublish()
+    private bool TryRefresh()
     {
-        var info = FetchHealthInfo();
-        DetectCannotSustainLoad(info);
-        LatestHealth = info;
-        HealthUpdated?.Invoke(this, info);
+        try
+        {
+            return Refresh().HealthPercent.HasValue;
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "Health check failed");
+            return false;
+        }
     }
 
     public BatteryHealthInfo Refresh()
     {
-        var info = FetchHealthInfo();
+        var info = _fetch();
         DetectCannotSustainLoad(info);
         LatestHealth = info;
         HealthUpdated?.Invoke(this, info);
@@ -124,26 +132,21 @@ public sealed class BatteryHealthService : IDisposable
             info.CycleCount = ParseInt(output, "\"CycleCount\"\\s*=\\s*(\\d+)");
             info.DesignCycleCount = ParseInt(output, "\"DesignCycleCount9C\"\\s*=\\s*(\\d+)");
 
-            // Temperature is in decikelvin (e.g. 3026 = 302.6K = 29.45°C)
             var tempRaw = ParseDouble(output, "\"Temperature\"\\s*=\\s*(\\d+)");
             if (tempRaw.HasValue)
                 info.TemperatureCelsius = Math.Round(tempRaw.Value / 10.0 - 273.15, 1);
 
-            // Voltage is in millivolts
             info.VoltageVolts = ParseDouble(output, "\"Voltage\"\\s*=\\s*(\\d+)") / 1000.0;
 
-            // TimeRemaining is in minutes; 65535 = N/A sentinel
             var timeMin = ParseInt(output, "\"TimeRemaining\"\\s*=\\s*(\\d+)");
             if (timeMin.HasValue && timeMin.Value != 65535)
                 info.TimeRemainingSeconds = timeMin.Value * 60;
-
-            // Amperage is unsigned 64-bit; negative values (discharge) wrap around.
-            // Parse as ulong then cast to signed long to get actual mA.
+            
             var amperageRaw = ParseULong(output, "\"Amperage\"\\s*=\\s*(\\d+)");
             double? amperageMa = amperageRaw.HasValue ? (double)unchecked((long)amperageRaw.Value) : null;
 
-            // AppleRawMaxCapacity is actual mAh capacity (MaxCapacity is always 100% on Apple Silicon)
-            var rawMaxCap = ParseDouble(output, "\"AppleRawMaxCapacity\"\\s*=\\s*(\\d+)");
+            var rawMaxCap = ParseDouble(output, "\"AppleRawMaxCapacity\"\\s*=\\s*(\\d+)")
+                         ?? ParseDouble(output, "\"FullChargeCapacity\"\\s*=\\s*(\\d+)");
             var designCap = ParseDouble(output, "\"DesignCapacity\"\\s*=\\s*(\\d+)");
 
             if (rawMaxCap.HasValue && designCap.HasValue && designCap.Value > 0)
@@ -151,7 +154,6 @@ public sealed class BatteryHealthService : IDisposable
                 info.HealthPercent = Math.Round(rawMaxCap.Value / designCap.Value * 100, 1);
             }
 
-            // Convert amperage mA to watts: W = |mA| × V / 1000
             if (amperageMa.HasValue && info.VoltageVolts.HasValue)
             {
                 info.PowerRateWatts = Math.Round(
@@ -171,7 +173,6 @@ public sealed class BatteryHealthService : IDisposable
     }
 
 #if WINDOWS
-    // ── Windows: IOCTL_BATTERY via DeviceIoControl (no elevation required) ──
 
     private static readonly Guid GUID_DEVINTERFACE_BATTERY =
         new("72631e54-78a4-11d0-bcf7-00aa00b7b32a");
@@ -184,14 +185,14 @@ public sealed class BatteryHealthService : IDisposable
     private const uint DIGCF_DEVICEINTERFACE = 0x10;
     private const int INVALID_HANDLE_VALUE = -1;
 
-    private enum BATTERY_QUERY_INFORMATION_LEVEL
+    private enum QueryInformationLevel
     {
         BatteryInformation = 0,
         BatteryTemperature = 2,
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct BATTERY_INFORMATION
+    private struct BatteryInformation
     {
         public uint Capabilities;
         public byte Technology;
@@ -199,8 +200,8 @@ public sealed class BatteryHealthService : IDisposable
         public byte[] Reserved;
         [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)]
         public byte[] Chemistry;
-        public uint DesignedCapacity;      // mWh
-        public uint FullChargedCapacity;   // mWh
+        public uint DesignedCapacity;      
+        public uint FullChargedCapacity;   
         public uint DefaultAlert1;
         public uint DefaultAlert2;
         public uint CriticalBias;
@@ -208,15 +209,15 @@ public sealed class BatteryHealthService : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct BATTERY_QUERY_INFORMATION
+    private struct QueryInformation
     {
         public uint BatteryTag;
-        public BATTERY_QUERY_INFORMATION_LEVEL InformationLevel;
+        public QueryInformationLevel InformationLevel;
         public uint AtRate;
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct BATTERY_WAIT_STATUS
+    private struct WaitStatus
     {
         public uint BatteryTag;
         public uint Timeout;
@@ -226,16 +227,16 @@ public sealed class BatteryHealthService : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct BATTERY_STATUS
+    private struct NativeBatteryStatus
     {
         public uint PowerState;
-        public uint Capacity;     // mWh
-        public uint Voltage;      // mV
-        public int Rate;          // mW (negative = discharging)
+        public uint Capacity;     
+        public uint Voltage;      
+        public int Rate;          
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct SP_DEVICE_INTERFACE_DATA
+    private struct DeviceInterfaceData
     {
         public uint cbSize;
         public Guid InterfaceClassGuid;
@@ -245,24 +246,24 @@ public sealed class BatteryHealthService : IDisposable
 
     [DllImport("setupapi.dll", SetLastError = true)]
     private static extern IntPtr SetupDiGetClassDevs(
-        ref Guid ClassGuid, IntPtr Enumerator, IntPtr hwndParent, uint Flags);
+        ref Guid classGuid, IntPtr enumerator, IntPtr hwndParent, uint flags);
 
     [DllImport("setupapi.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetupDiEnumDeviceInterfaces(
-        IntPtr DeviceInfoSet, IntPtr DeviceInfoData, ref Guid InterfaceClassGuid,
-        uint MemberIndex, ref SP_DEVICE_INTERFACE_DATA DeviceInterfaceData);
+        IntPtr deviceInfoSet, IntPtr deviceInfoData, ref Guid interfaceClassGuid,
+        uint memberIndex, ref DeviceInterfaceData deviceInterfaceData);
 
     [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Auto)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetupDiGetDeviceInterfaceDetail(
-        IntPtr DeviceInfoSet, ref SP_DEVICE_INTERFACE_DATA DeviceInterfaceData,
-        IntPtr DeviceInterfaceDetailData, uint DeviceInterfaceDetailDataSize,
-        out uint RequiredSize, IntPtr DeviceInfoData);
+        IntPtr deviceInfoSet, ref DeviceInterfaceData deviceInterfaceData,
+        IntPtr deviceInterfaceDetailData, uint deviceInterfaceDetailDataSize,
+        out uint requiredSize, IntPtr deviceInfoData);
 
     [DllImport("setupapi.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetupDiDestroyDeviceInfoList(IntPtr DeviceInfoSet);
+    private static extern bool SetupDiDestroyDeviceInfoList(IntPtr deviceInfoSet);
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
     private static extern IntPtr CreateFile(
@@ -282,15 +283,15 @@ public sealed class BatteryHealthService : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DeviceIoControl(
         IntPtr hDevice, uint dwIoControlCode,
-        ref BATTERY_QUERY_INFORMATION lpInBuffer, uint nInBufferSize,
-        out BATTERY_INFORMATION lpOutBuffer, uint nOutBufferSize,
+        ref QueryInformation lpInBuffer, uint nInBufferSize,
+        out BatteryInformation lpOutBuffer, uint nOutBufferSize,
         out uint lpBytesReturned, IntPtr lpOverlapped);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DeviceIoControl(
         IntPtr hDevice, uint dwIoControlCode,
-        ref BATTERY_QUERY_INFORMATION lpInBuffer, uint nInBufferSize,
+        ref QueryInformation lpInBuffer, uint nInBufferSize,
         out uint lpOutBuffer, uint nOutBufferSize,
         out uint lpBytesReturned, IntPtr lpOverlapped);
 
@@ -298,14 +299,15 @@ public sealed class BatteryHealthService : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DeviceIoControl(
         IntPtr hDevice, uint dwIoControlCode,
-        ref BATTERY_WAIT_STATUS lpInBuffer, uint nInBufferSize,
-        out BATTERY_STATUS lpOutBuffer, uint nOutBufferSize,
+        ref WaitStatus lpInBuffer, uint nInBufferSize,
+        out NativeBatteryStatus lpOutBuffer, uint nOutBufferSize,
         out uint lpBytesReturned, IntPtr lpOverlapped);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseHandle(IntPtr hObject);
 
+    [SupportedOSPlatform("windows")]
     private static BatteryHealthInfo FetchWindowsHealth()
     {
         var info = new BatteryHealthInfo();
@@ -335,12 +337,11 @@ public sealed class BatteryHealthService : IDisposable
 
         try
         {
-            var diData = new SP_DEVICE_INTERFACE_DATA
+            var diData = new DeviceInterfaceData
             {
-                cbSize = (uint)Marshal.SizeOf<SP_DEVICE_INTERFACE_DATA>()
+                cbSize = (uint)Marshal.SizeOf<DeviceInterfaceData>()
             };
 
-            // Get the first battery device
             if (!SetupDiEnumDeviceInterfaces(hDevInfo, IntPtr.Zero, ref guid, 0, ref diData))
                 throw new InvalidOperationException("No battery device found");
 
@@ -348,7 +349,6 @@ public sealed class BatteryHealthService : IDisposable
             if (devicePath == null)
                 throw new InvalidOperationException("Failed to get battery device path");
 
-            // Open battery device handle
             const uint GENERIC_READ = 0x80000000;
             const uint GENERIC_WRITE = 0x40000000;
             const uint FILE_SHARE_READ_WRITE = 0x03;
@@ -362,7 +362,6 @@ public sealed class BatteryHealthService : IDisposable
 
             try
             {
-                // Step 1: Get battery tag
                 uint waitTimeout = 0;
                 if (!DeviceIoControl(hBattery, IOCTL_BATTERY_QUERY_TAG,
                         ref waitTimeout, sizeof(uint),
@@ -370,13 +369,10 @@ public sealed class BatteryHealthService : IDisposable
                         out _, IntPtr.Zero) || batteryTag == 0)
                     throw new InvalidOperationException("Failed to get battery tag");
 
-                // Step 2: Get BATTERY_INFORMATION (design capacity, full charge, cycle count)
                 QueryBatteryInformation(hBattery, batteryTag, info);
 
-                // Step 3: Get BATTERY_STATUS (voltage, rate)
                 QueryBatteryStatus(hBattery, batteryTag, info);
 
-                // Step 4: Try to get temperature (not all drivers support this)
                 QueryBatteryTemperature(hBattery, batteryTag, info);
             }
             finally
@@ -392,15 +388,15 @@ public sealed class BatteryHealthService : IDisposable
 
     private static void QueryBatteryInformation(IntPtr hBattery, uint batteryTag, BatteryHealthInfo info)
     {
-        var query = new BATTERY_QUERY_INFORMATION
+        var query = new QueryInformation
         {
             BatteryTag = batteryTag,
-            InformationLevel = BATTERY_QUERY_INFORMATION_LEVEL.BatteryInformation
+            InformationLevel = QueryInformationLevel.BatteryInformation
         };
 
         if (!DeviceIoControl(hBattery, IOCTL_BATTERY_QUERY_INFORMATION,
                 ref query, (uint)Marshal.SizeOf(query),
-                out BATTERY_INFORMATION batInfo, (uint)Marshal.SizeOf<BATTERY_INFORMATION>(),
+                out BatteryInformation batInfo, (uint)Marshal.SizeOf<BatteryInformation>(),
                 out _, IntPtr.Zero))
             return;
 
@@ -416,11 +412,11 @@ public sealed class BatteryHealthService : IDisposable
 
     private static void QueryBatteryStatus(IntPtr hBattery, uint batteryTag, BatteryHealthInfo info)
     {
-        var waitStatus = new BATTERY_WAIT_STATUS { BatteryTag = batteryTag };
+        var waitStatus = new WaitStatus { BatteryTag = batteryTag };
 
         if (!DeviceIoControl(hBattery, IOCTL_BATTERY_QUERY_STATUS,
                 ref waitStatus, (uint)Marshal.SizeOf(waitStatus),
-                out BATTERY_STATUS status, (uint)Marshal.SizeOf<BATTERY_STATUS>(),
+                out NativeBatteryStatus status, (uint)Marshal.SizeOf<NativeBatteryStatus>(),
                 out _, IntPtr.Zero))
             return;
 
@@ -436,13 +432,12 @@ public sealed class BatteryHealthService : IDisposable
 
     private static void QueryBatteryTemperature(IntPtr hBattery, uint batteryTag, BatteryHealthInfo info)
     {
-        var query = new BATTERY_QUERY_INFORMATION
+        var query = new QueryInformation
         {
             BatteryTag = batteryTag,
-            InformationLevel = BATTERY_QUERY_INFORMATION_LEVEL.BatteryTemperature
+            InformationLevel = QueryInformationLevel.BatteryTemperature
         };
 
-        // Many drivers don't support temperature — silently ignore failure
         if (DeviceIoControl(hBattery, IOCTL_BATTERY_QUERY_INFORMATION,
                 ref query, (uint)Marshal.SizeOf(query),
                 out uint tempDecikelvin, sizeof(uint),
@@ -452,9 +447,8 @@ public sealed class BatteryHealthService : IDisposable
         }
     }
 
-    private static string? GetDevicePath(IntPtr hDevInfo, ref SP_DEVICE_INTERFACE_DATA diData)
+    private static string? GetDevicePath(IntPtr hDevInfo, ref DeviceInterfaceData diData)
     {
-        // First call to get required size
         SetupDiGetDeviceInterfaceDetail(hDevInfo, ref diData, IntPtr.Zero, 0,
             out uint requiredSize, IntPtr.Zero);
 
@@ -463,15 +457,12 @@ public sealed class BatteryHealthService : IDisposable
         var detailDataPtr = Marshal.AllocHGlobal((int)requiredSize);
         try
         {
-            // cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA) which is
-            // sizeof(DWORD) + sizeof(TCHAR) = 5 on x86, 8 on x64 (struct packing)
             Marshal.WriteInt32(detailDataPtr, IntPtr.Size == 8 ? 8 : 5);
 
             if (!SetupDiGetDeviceInterfaceDetail(hDevInfo, ref diData, detailDataPtr,
                     requiredSize, out _, IntPtr.Zero))
                 return null;
 
-            // DevicePath starts at offset 4 (after cbSize DWORD)
             return Marshal.PtrToStringAuto(detailDataPtr + 4);
         }
         finally
@@ -480,38 +471,27 @@ public sealed class BatteryHealthService : IDisposable
         }
     }
 
-    /// <summary>WMI fallback for machines where IOCTL fails.</summary>
+    // Windows: some battery drivers reject the IOCTL.
+    [SupportedOSPlatform("windows")]
     private static void FetchViaWmi(BatteryHealthInfo info)
     {
-        using var searcher = new System.Management.ManagementObjectSearcher("root\\WMI",
-            "SELECT DesignedCapacity FROM BatteryStaticData");
-        long designCap = 0;
-        foreach (System.Management.ManagementObject obj in searcher.Get())
-        {
-            designCap = Convert.ToInt64(obj["DesignedCapacity"]);
-            break;
-        }
-
-        using var fullSearcher = new System.Management.ManagementObjectSearcher("root\\WMI",
-            "SELECT FullChargedCapacity FROM BatteryFullChargedCapacity");
-        long fullCap = 0;
-        foreach (System.Management.ManagementObject obj in fullSearcher.Get())
-        {
-            fullCap = Convert.ToInt64(obj["FullChargedCapacity"]);
-            break;
-        }
+        var designCap = ReadWmi("DesignedCapacity", "BatteryStaticData") ?? 0;
+        var fullCap = ReadWmi("FullChargedCapacity", "BatteryFullChargedCapacity") ?? 0;
 
         if (designCap > 0 && fullCap > 0 && !info.HealthPercent.HasValue)
             info.HealthPercent = Math.Round((double)fullCap / designCap * 100, 1);
 
-        using var cycleSearcher = new System.Management.ManagementObjectSearcher("root\\WMI",
-            "SELECT CycleCount FROM BatteryCycleCount");
-        foreach (System.Management.ManagementObject obj in cycleSearcher.Get())
-        {
-            if (!info.CycleCount.HasValue)
-                info.CycleCount = Convert.ToInt32(obj["CycleCount"]);
-            break;
-        }
+        info.CycleCount ??= (int?)ReadWmi("CycleCount", "BatteryCycleCount");
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static long? ReadWmi(string property, string wmiClass)
+    {
+        using var searcher = new System.Management.ManagementObjectSearcher("root\\WMI", $"SELECT {property} FROM {wmiClass}");
+        using var rows = searcher.Get();
+        return rows.Cast<System.Management.ManagementBaseObject>()
+            .Select(row => (long?)Convert.ToInt64(row[property]))
+            .FirstOrDefault();
     }
 #endif
 
@@ -521,48 +501,27 @@ public sealed class BatteryHealthService : IDisposable
 
         try
         {
-            // Linux exposes battery info via /sys/class/power_supply/BAT*
             var batDir = FindLinuxBatteryDirectory();
             if (batDir == null) return info;
 
-            var energyFull = ReadSysfsLong(Path.Combine(batDir, "energy_full"))
-                          ?? ReadSysfsLong(Path.Combine(batDir, "charge_full"));
-            var energyDesign = ReadSysfsLong(Path.Combine(batDir, "energy_full_design"))
-                            ?? ReadSysfsLong(Path.Combine(batDir, "charge_full_design"));
-
-            if (energyFull.HasValue && energyDesign.HasValue && energyDesign.Value > 0)
+            var energyFull = ReadSysfsLong(batDir, "energy_full") ?? ReadSysfsLong(batDir, "charge_full");
+            var energyDesign = ReadSysfsLong(batDir, "energy_full_design") ?? ReadSysfsLong(batDir, "charge_full_design");
+            if (energyFull.HasValue && energyDesign is > 0)
                 info.HealthPercent = Math.Round((double)energyFull.Value / energyDesign.Value * 100, 1);
 
-            var cycleCount = ReadSysfsLong(Path.Combine(batDir, "cycle_count"));
-            if (cycleCount.HasValue && cycleCount.Value > 0)
+            var cycleCount = ReadSysfsLong(batDir, "cycle_count");
+            if (cycleCount is > 0)
                 info.CycleCount = (int)cycleCount.Value;
 
-            // Temperature: reported in tenths of degree Celsius
-            var temp = ReadSysfsLong(Path.Combine(batDir, "temp"));
+            var temp = ReadSysfsLong(batDir, "temp");
             if (temp.HasValue)
                 info.TemperatureCelsius = temp.Value / 10.0;
 
-            // Voltage: reported in microvolts
-            var voltageNow = ReadSysfsLong(Path.Combine(batDir, "voltage_now"));
+            var voltageNow = ReadSysfsLong(batDir, "voltage_now");
             if (voltageNow.HasValue)
                 info.VoltageVolts = voltageNow.Value / 1_000_000.0;
 
-            // Power: energy-based supplies report power_now in microwatts,
-            // charge-based supplies report current_now in microamps
-            var powerNow = ReadSysfsLong(Path.Combine(batDir, "power_now"));
-            if (powerNow.HasValue)
-            {
-                info.PowerRateWatts = Math.Round(Math.Abs(powerNow.Value) / 1_000_000.0, 2);
-            }
-            else
-            {
-                var currentNow = ReadSysfsLong(Path.Combine(batDir, "current_now"));
-                if (currentNow.HasValue && voltageNow.HasValue)
-                {
-                    info.PowerRateWatts = Math.Round(
-                        Math.Abs(currentNow.Value) * voltageNow.Value / 1e12, 2);
-                }
-            }
+            info.PowerRateWatts = ReadLinuxPowerRateWatts(batDir, voltageNow);
         }
         catch (Exception ex)
         {
@@ -572,37 +531,42 @@ public sealed class BatteryHealthService : IDisposable
         return info;
     }
 
+    private static double? ReadLinuxPowerRateWatts(string batDir, long? voltageNow)
+    {
+        var powerNow = ReadSysfsLong(batDir, "power_now");
+        if (powerNow.HasValue)
+            return Math.Round(Math.Abs(powerNow.Value) / 1_000_000.0, 2);
+
+        var currentNow = ReadSysfsLong(batDir, "current_now");
+        return currentNow.HasValue && voltageNow.HasValue
+            ? Math.Round(Math.Abs(currentNow.Value) * voltageNow.Value / 1e12, 2)
+            : null;
+    }
+
     private static string? FindLinuxBatteryDirectory()
     {
-        const string basePath = "/sys/class/power_supply";
-        if (!Directory.Exists(basePath)) return null;
+        const string BasePath = "/sys/class/power_supply";
+        if (!Directory.Exists(BasePath)) return null;
 
-        // Look for BAT0, BAT1, etc.
-        foreach (var dir in Directory.GetDirectories(basePath))
-        {
-            var name = Path.GetFileName(dir);
-            if (name.StartsWith("BAT", StringComparison.OrdinalIgnoreCase))
-            {
-                var typePath = Path.Combine(dir, "type");
-                if (File.Exists(typePath))
-                {
-                    var type = File.ReadAllText(typePath).Trim();
-                    if (type.Equals("Battery", StringComparison.OrdinalIgnoreCase))
-                        return dir;
-                }
-            }
-        }
-
-        return null;
+        return Directory.GetDirectories(BasePath).FirstOrDefault(IsBatteryDirectory);
     }
 
-    private static long? ReadSysfsLong(string path)
-    {
-        if (!File.Exists(path)) return null;
-        var text = File.ReadAllText(path).Trim();
-        return long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var val)
-            ? val : null;
-    }
+    private static bool IsBatteryDirectory(string dir) =>
+        Path.GetFileName(dir).StartsWith("BAT", StringComparison.OrdinalIgnoreCase) &&
+        ReadSysfsText(Path.Combine(dir, "type")) is { } type &&
+        type.Equals("Battery", StringComparison.OrdinalIgnoreCase);
+
+    private static string? ReadSysfsText(string path) =>
+        File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+
+    private static long? ReadSysfsLong(string batDir, string fileName) =>
+        ReadSysfsLong(Path.Combine(batDir, fileName));
+
+    private static long? ReadSysfsLong(string path) =>
+        ReadSysfsText(path) is { } text &&
+        long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var val)
+            ? val
+            : null;
 
     private static int? ParseInt(string text, string pattern)
     {
@@ -626,9 +590,9 @@ public sealed class BatteryHealthService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _cts?.Cancel();
-        _cts?.Dispose();
-        _cts = null;
+        _cts.Cancel();
+        _cts.Dispose();
+        _wake.Dispose();
         HealthUpdated = null;
     }
 }

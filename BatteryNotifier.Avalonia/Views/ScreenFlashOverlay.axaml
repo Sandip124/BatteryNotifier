@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:BatteryNotifier.Avalonia.Controls"
         x:Class="BatteryNotifier.Avalonia.Views.ScreenFlashOverlay"
-        SystemDecorations="None"
+        WindowDecorations="None"
         TransparencyLevelHint="Transparent"
         Background="Transparent"
         Topmost="True"
@@ -11,7 +11,5 @@
         Focusable="False"
         ShowActivated="False">
 
-    <controls:EdgeGlowRenderer x:Name="GlowControl"
-                                GlowThickness="60"
-                                Opacity="0" />
+    <controls:EdgeGlowRenderer x:Name="GlowControl" />
 </Window>

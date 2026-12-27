@@ -1,29 +1,26 @@
 using System;
-using System.Reactive;
+using System.Collections.Generic;
 using Avalonia.Media;
+using BatteryNotifier.Avalonia.Models;
 using ReactiveUI;
 
 namespace BatteryNotifier.Avalonia.ViewModels;
 
-public sealed class NotificationCardViewModel : ViewModelBase
+public sealed class NotificationCardViewModel(string title, string message, int batteryLevel, Color accentColor) : ReactiveObject
 {
-    public string Title { get; }
-    public string Message { get; }
-    public string BatteryPercent { get; }
-    public string AccentColor { get; }
-    public Color AccentColorValue { get; }
-    public ReactiveCommand<Unit, Unit> DismissCommand { get; }
+    public string Title { get; } = title;
+    public string Message { get; } = message;
+    public bool ShowPercent { get; } = batteryLevel >= 0;
+    public int BatteryLevel { get; } = Math.Clamp(batteryLevel, 0, 100);
+    public string BatteryPercent { get; } = batteryLevel >= 0 ? $"{batteryLevel}%" : "";
+    public Color AccentColorValue { get; } = accentColor;
+    public IBrush AccentBrush { get; } = new SolidColorBrush(accentColor);
 
-    public bool ShowPercent { get; }
+    public static IReadOnlyList<PauseOption> PauseOptions => NotificationPauseOptions.All;
 
-    public NotificationCardViewModel(string title, string message, int batteryLevel, string accentColor, Action onDismiss)
+    public bool IsChoosingPause
     {
-        Title = title;
-        Message = message;
-        ShowPercent = batteryLevel >= 0;
-        BatteryPercent = batteryLevel >= 0 ? $"{batteryLevel}%" : "";
-        AccentColor = accentColor;
-        AccentColorValue = Color.Parse(accentColor);
-        DismissCommand = ReactiveCommand.Create(onDismiss);
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
     }
 }

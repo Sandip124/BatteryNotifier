@@ -1,0 +1,123 @@
+root = true
+
+[*.cs]
+# Unused code
+dotnet_diagnostic.IDE0005.severity = warning
+dotnet_diagnostic.IDE0051.severity = warning
+dotnet_diagnostic.IDE0052.severity = warning
+dotnet_diagnostic.IDE0060.severity = warning
+dotnet_diagnostic.CA1823.severity = warning
+
+# Names: PascalCase, except private instance fields (_camelCase), parameters and locals (camelCase).
+dotnet_diagnostic.IDE1006.severity = warning
+
+dotnet_naming_style.pascal.capitalization = pascal_case
+dotnet_naming_style.camel.capitalization = camel_case
+dotnet_naming_style.underscore_camel.capitalization = camel_case
+dotnet_naming_style.underscore_camel.required_prefix = _
+dotnet_naming_style.interface.capitalization = pascal_case
+dotnet_naming_style.interface.required_prefix = I
+
+dotnet_naming_symbols.interfaces.applicable_kinds = interface
+dotnet_naming_rule.interfaces.symbols = interfaces
+dotnet_naming_rule.interfaces.style = interface
+dotnet_naming_rule.interfaces.severity = warning
+
+dotnet_naming_symbols.constants.applicable_kinds = field, local
+dotnet_naming_symbols.constants.required_modifiers = const
+dotnet_naming_rule.constants.symbols = constants
+dotnet_naming_rule.constants.style = pascal
+dotnet_naming_rule.constants.severity = warning
+
+dotnet_naming_symbols.static_readonly_fields.applicable_kinds = field
+dotnet_naming_symbols.static_readonly_fields.required_modifiers = static, readonly
+dotnet_naming_rule.static_readonly_fields.symbols = static_readonly_fields
+dotnet_naming_rule.static_readonly_fields.style = pascal
+dotnet_naming_rule.static_readonly_fields.severity = warning
+
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_rule.private_fields.symbols = private_fields
+dotnet_naming_rule.private_fields.style = underscore_camel
+dotnet_naming_rule.private_fields.severity = warning
+
+dotnet_naming_symbols.parameters_and_locals.applicable_kinds = parameter, local
+dotnet_naming_rule.parameters_and_locals.symbols = parameters_and_locals
+dotnet_naming_rule.parameters_and_locals.style = camel
+dotnet_naming_rule.parameters_and_locals.severity = warning
+
+dotnet_naming_symbols.types_and_members.applicable_kinds = namespace, class, struct, enum, delegate, property, method, event, local_function
+dotnet_naming_rule.types_and_members.symbols = types_and_members
+dotnet_naming_rule.types_and_members.style = pascal
+dotnet_naming_rule.types_and_members.severity = warning
+
+# SonarCloud checks these too, but the package leaves them off.
+dotnet_diagnostic.S107.severity = warning
+dotnet_diagnostic.S1192.severity = warning
+dotnet_diagnostic.S3776.severity = warning
+dotnet_diagnostic.S8949.severity = warning
+
+# Rules for published libraries. Nobody outside this repository compiles against these projects.
+dotnet_diagnostic.CA1002.severity = none
+dotnet_diagnostic.CA1003.severity = none
+dotnet_diagnostic.CA1024.severity = none
+dotnet_diagnostic.CA1054.severity = none
+dotnet_diagnostic.CA1056.severity = none
+dotnet_diagnostic.CA1068.severity = none
+dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CA1710.severity = none
+dotnet_diagnostic.CA1721.severity = none
+dotnet_diagnostic.CA1819.severity = none
+dotnet_diagnostic.CA2227.severity = none
+
+dotnet_diagnostic.MA0016.severity = none
+dotnet_diagnostic.MA0046.severity = none
+
+# Strings already compare by ordinal here, so these ask for longer code that does the same.
+dotnet_diagnostic.MA0002.severity = none
+dotnet_diagnostic.MA0006.severity = none
+
+# Small related types share a file, and struct layout matters only for native calls.
+dotnet_diagnostic.MA0008.severity = none
+dotnet_diagnostic.MA0048.severity = none
+
+# A limit on lines splits code by length, not by meaning.
+dotnet_diagnostic.MA0051.severity = none
+
+# Nullable reference types already check this.
+dotnet_diagnostic.CA1062.severity = none
+
+# InvariantGlobalization is on, so every culture is the invariant one.
+dotnet_diagnostic.CA1305.severity = none
+dotnet_diagnostic.MA0011.severity = none
+
+# The lowercase text goes into file names, not comparisons.
+dotnet_diagnostic.CA1308.severity = none
+
+# An OS call can fail in ways this machine cannot show. The app logs the failure and keeps running.
+dotnet_diagnostic.CA1031.severity = none
+
+# The rule ignores an explicit UTF-8 marshalling attribute.
+dotnet_diagnostic.CA2101.severity = none
+
+[BatteryNotifier.Avalonia/**.cs]
+# Windows release their fields in OnClosed, and XAML creates the controls.
+dotnet_diagnostic.CA1001.severity = none
+dotnet_diagnostic.CA1812.severity = none
+
+[BatteryNotifier.Tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none
+# A property test states its whole rule in one place.
+dotnet_diagnostic.S3776.severity = none
+dotnet_diagnostic.CA1307.severity = none
+dotnet_diagnostic.CA2007.severity = none
+dotnet_diagnostic.MA0004.severity = none
+dotnet_diagnostic.MA0009.severity = none
+
+# The owners of the banned APIs.
+[{BatteryNotifier.Core/Utils/ProcessRunner.cs,BatteryNotifier.Core/Managers/SoundManager.cs,BatteryNotifier.Core/Constants.cs,BatteryNotifier.Tests/TestDataDirectory.cs}]
+dotnet_diagnostic.RS0030.severity = none
+
+# CsCheck's Sample is the assertion, and the rule does not know it.
+[BatteryNotifier.Tests/*Properties.cs]
+dotnet_diagnostic.S2699.severity = none

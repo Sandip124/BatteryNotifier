@@ -1,55 +1,28 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text;
-using System.Text.Json;
 using BatteryNotifier.Core.Logger;
+using BatteryNotifier.Core.Utils;
 using Serilog;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Detects OS-level states that affect notification delivery:
-/// Do Not Disturb / Focus Assist, and fullscreen applications.
-///
-/// Security: all subprocess calls use ArgumentList (not Arguments string)
-/// to prevent argument injection. Output is bounded to prevent OOM.
-/// All processes are killed after a timeout to prevent thread deadlocks.
-/// </summary>
 public static class SystemStateDetector
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("SystemStateDetector");
 
-    /// <summary>Max bytes to read from any subprocess stdout.</summary>
-    private const int MaxOutputBytes = 8192;
-
-    /// <summary>Max time to wait for any subprocess.</summary>
-    private const int ProcessTimeoutMs = 3000;
-
-    /// <summary>
-    /// Tracks whether the initial accessibility-based DND check has been performed.
-    /// After the first check, we rely on Darwin notify for changes and skip the
-    /// accessibility click (which visibly opens the Control Center dropdown).
-    /// </summary>
-    private static bool _macDndLastKnownState;
-
-    /// <summary>
-    /// Returns true if the OS is in Do Not Disturb / silent / Focus Assist mode.
-    /// </summary>
     public static bool IsDoNotDisturbActive()
     {
         try
         {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-                return IsMacDoNotDisturbActive();
+            if (OperatingSystem.IsMacOS())
+                return MacAccessibility.IsFocusShownInMenuBar();
 
 #if WINDOWS
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-                return IsWindowsFocusAssistActive();
+            if (OperatingSystem.IsWindows())
+                return IsWindowsDndActive();
 #endif
 
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            if (OperatingSystem.IsLinux())
                 return IsLinuxDndActive();
-
         }
         catch (Exception ex)
         {
@@ -59,24 +32,20 @@ public static class SystemStateDetector
         return false;
     }
 
-    /// <summary>
-    /// Returns true if a fullscreen application is currently in the foreground.
-    /// </summary>
     public static bool IsFullscreenAppActive()
     {
         try
         {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-                return IsMacFullscreenActive();
+            if (OperatingSystem.IsMacOS())
+                return MacAccessibility.IsFocusedWindowFullscreen();
 
 #if WINDOWS
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            if (OperatingSystem.IsWindows())
                 return IsWindowsFullscreenActive();
 #endif
 
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            if (OperatingSystem.IsLinux())
                 return IsLinuxFullscreenActive();
-
         }
         catch (Exception ex)
         {
@@ -86,542 +55,80 @@ public static class SystemStateDetector
         return false;
     }
 
-    /// <summary>
-    /// Returns combined state indicating whether notifications should be suppressed.
-    /// </summary>
-    public static NotificationSuppressionState GetSuppressionState()
-    {
-        return new NotificationSuppressionState
-        {
-            IsDoNotDisturb = IsDoNotDisturbActive(),
-            IsFullscreen = IsFullscreenAppActive()
-        };
-    }
-
-    // ── macOS ────────────────────────────────────────────────────
-
-    private static bool IsMacDoNotDisturbActive()
-    {
-        // Try non-invasive approaches in order of reliability:
-        // 1. Monterey defaults key (pre-Ventura only)
-        // 2. Ventura assertions file (pre-Tahoe, or if TCC grants access)
-        // 3. Tahoe+: check if "Focus" menu bar item exists (read-only, no click)
-        var result = IsMacDndViaDefaults()
-                  ?? IsMacDndViaAssertionsFile()
-                  ?? IsMacDndViaMenuBarItem();
-
-        if (result.HasValue)
-        {
-            _macDndLastKnownState = result.Value;
-            return result.Value;
-        }
-
-        return _macDndLastKnownState;
-    }
-
-    /// <summary>macOS Monterey and earlier: direct defaults key.</summary>
-    private static bool? IsMacDndViaDefaults()
-    {
-        try
-        {
-            var output = RunProcess("defaults",
-                "-currentHost", "read", "com.apple.notificationcenterui", "doNotDisturb");
-            if (output.Trim() == "1")
-                return true;
-        }
-        catch { /* Key doesn't exist on this macOS version */ }
-
-        return null; // inconclusive — try next approach
-    }
-
-    /// <summary>macOS Ventura+: Focus state via notification center assertions JSON.</summary>
-    private static bool? IsMacDndViaAssertionsFile()
-    {
-        try
-        {
-            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            var assertionsPath = Path.Combine(home, "Library", "DoNotDisturb", "DB", "Assertions.json");
-
-            if (!File.Exists(assertionsPath))
-                return null;
-
-            var output = RunProcess("plutil", "-convert", "json", "-o", "-", assertionsPath);
-            if (string.IsNullOrWhiteSpace(output))
-                return null;
-
-            using var doc = JsonDocument.Parse(output);
-            var root = doc.RootElement;
-
-            if (HasActiveAssertions(root, "storeAssertionRecords"))
-                return true;
-
-            // Some macOS versions nest under "data" array
-            if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var entry in data.EnumerateArray())
-                {
-                    if (HasActiveAssertions(entry, "storeAssertionRecords"))
-                        return true;
-                }
-            }
-
-            return false; // File readable, no active assertions — DND is off
-        }
-        catch
-        {
-            return null; // TCC blocked or parse error — try next approach
-        }
-    }
-
-    /// <summary>
-    /// macOS Tahoe+: checks if a "Focus" menu bar item exists in ControlCenter.
-    /// This is a read-only accessibility query — no clicking, no dropdown, no flicker.
-    /// When Focus is active, macOS adds a "Focus" item to the menu bar.
-    /// Requires Accessibility permission for reading menu bar item descriptions.
-    /// </summary>
-    private static bool? IsMacDndViaMenuBarItem()
-    {
-        try
-        {
-            var script = @"
-tell application ""System Events""
-    tell process ""ControlCenter""
-        set allDescs to description of every menu bar item of menu bar 1
-        repeat with d in allDescs
-            if d as text is ""Focus"" then return ""true""
-        end repeat
-        return ""false""
-    end tell
-end tell";
-            var output = RunProcessWithStdin("osascript", script);
-            return output.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Checks if a JSON element contains a non-empty array property (active Focus assertions).
-    /// </summary>
-    private static bool HasActiveAssertions(JsonElement element, string propertyName)
-    {
-        if (element.TryGetProperty(propertyName, out var records)
-            && records.ValueKind == JsonValueKind.Array
-            && records.GetArrayLength() > 0)
-        {
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool IsMacFullscreenActive()
-    {
-        // AppleScript to check if the frontmost window fills the screen.
-        // The script is a hardcoded literal — no external input is interpolated.
-        try
-        {
-            var script = @"
-tell application ""System Events""
-    set frontApp to first application process whose frontmost is true
-    try
-        tell frontApp
-            set appWindow to window 1
-            set winSize to size of appWindow
-            set winPos to position of appWindow
-        end tell
-        set screenWidth to (do shell script ""system_profiler SPDisplaysDataType | awk '/Resolution/{print $2; exit}'"") as integer
-        set screenHeight to (do shell script ""system_profiler SPDisplaysDataType | awk '/Resolution/{print $4; exit}'"") as integer
-        if (item 1 of winPos is 0) and (item 2 of winPos ≤ 0) and (item 1 of winSize ≥ screenWidth) and (item 2 of winSize ≥ screenHeight) then
-            return ""true""
-        end if
-    end try
-end tell
-return ""false""";
-            var output = RunProcessWithStdin("osascript", script);
-            return output.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    // ── Windows ──────────────────────────────────────────────────
-
 #if WINDOWS
-    // P/Invoke declarations for fullscreen detection
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
+    // Windows: Do Not Disturb has no public API. This is WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED, which
+    // is 0 for off, 1 for priority only and 2 for alarms only.
+    private const ulong QuietHoursProfile = 0x0D83063EA3BF1C75;
 
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
-
-    [DllImport("user32.dll")]
-    private static extern int GetSystemMetrics(int nIndex);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct RECT { public int Left, Top, Right, Bottom; }
-
-    private const int SM_CXSCREEN = 0;
-    private const int SM_CYSCREEN = 1;
-
-    // WNF (Windows Notification Facility) for Focus Assist / DND detection.
-    // Stable across Windows 10 1803+ through Windows 11 24H2.
-    // Source: https://github.com/DCourtel/Windows_10_Focus_Assist
     [DllImport("ntdll.dll")]
     private static extern int NtQueryWnfStateData(
-        ref WNF_STATE_NAME stateName,
-        IntPtr typeId,
-        IntPtr explicitScope,
-        out uint changeStamp,
-        ref int buffer,
-        ref int bufferSize);
+        in ulong stateName, IntPtr typeId, IntPtr explicitScope, out uint changeStamp, out int buffer, ref int bufferSize);
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WNF_STATE_NAME { public uint Data1; public uint Data2; }
-#endif
-
-#if WINDOWS
-    private static bool IsWindowsFocusAssistActive()
+    private static bool IsWindowsDndActive()
     {
-        // WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED
-        // Returns: 0 = OFF, 1 = PRIORITY_ONLY, 2 = ALARMS_ONLY
-        try
-        {
-            var stateName = new WNF_STATE_NAME { Data1 = 0xA3BF1C75, Data2 = 0x0D83063E };
-            int buffer = 0, bufferSize = sizeof(int);
-            int status = NtQueryWnfStateData(ref stateName, IntPtr.Zero, IntPtr.Zero,
-                out _, ref buffer, ref bufferSize);
-            return status == 0 && buffer >= 1;
-        }
-        catch
-        {
-            return false;
-        }
+        var size = sizeof(int);
+        return NtQueryWnfStateData(QuietHoursProfile, IntPtr.Zero, IntPtr.Zero, out _, out var profile, ref size) == 0
+            && profile > 0;
     }
 
-    private static bool IsWindowsFullscreenActive()
-    {
-        // Direct P/Invoke — no PowerShell subprocess needed
-        try
-        {
-            var hwnd = GetForegroundWindow();
-            if (hwnd == IntPtr.Zero) return false;
-            if (!GetWindowRect(hwnd, out var rect)) return false;
-            int w = GetSystemMetrics(SM_CXSCREEN);
-            int h = GetSystemMetrics(SM_CYSCREEN);
-            return rect.Left <= 0 && rect.Top <= 0 && rect.Right >= w && rect.Bottom >= h;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-#endif
+    private enum UserNotificationState { Busy = 2, FullscreenDirect3D = 3, PresentationMode = 4 }
 
-    // ── macOS Accessibility Permission ──
+    [DllImport("shell32.dll")]
+    private static extern int SHQueryUserNotificationState(out UserNotificationState state);
+
+    private static bool IsWindowsFullscreenActive() =>
+        SHQueryUserNotificationState(out var state) == 0
+        && state is UserNotificationState.Busy or UserNotificationState.FullscreenDirect3D or UserNotificationState.PresentationMode;
+#endif
 
     [DllImport("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")]
     [return: MarshalAs(UnmanagedType.U1)]
     private static extern bool AXIsProcessTrusted();
 
-    /// <summary>
-    /// Returns true if the app has macOS Accessibility permission.
-    /// Returns true on non-macOS platforms (not applicable).
-    /// </summary>
     public static bool HasAccessibilityPermission()
     {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        if (!OperatingSystem.IsMacOS())
             return true;
 
         try { return AXIsProcessTrusted(); }
         catch { return false; }
     }
 
-    /// <summary>
-    /// Opens System Settings → Privacy → Accessibility so the user can grant permission.
-    /// No-op on non-macOS platforms.
-    /// </summary>
     public static void OpenAccessibilitySettings()
     {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        if (!OperatingSystem.IsMacOS())
             return;
 
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = Constants.ResolveCommand("open"),
-                UseShellExecute = false
-            };
-            psi.ArgumentList.Add("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
-            using var p = Process.Start(psi);
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "Failed to open Accessibility settings");
-        }
+        ProcessRunner.Open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
     }
 
-    // ── macOS Focus State Change Monitor (Darwin notifications) ──
-
-    /// <summary>Darwin notification token for Focus/DND state changes. -1 = not initialized.</summary>
-    private static int _macFocusToken = -1;
-
-    private static bool _macFocusMonitorInitialized;
-
-    // P/Invoke for Darwin notification API (libSystem.B.dylib — macOS only).
-    // These are only called when RuntimeInformation.IsOSPlatform(OSPlatform.OSX) is true.
-    [DllImport("libSystem.B.dylib", EntryPoint = "notify_register_check")]
-    private static extern uint DarwinNotifyRegisterCheck(string name, out int outToken);
-
-    [DllImport("libSystem.B.dylib", EntryPoint = "notify_check")]
-    private static extern uint DarwinNotifyCheck(int token, out int check);
-
-    [DllImport("libSystem.B.dylib", EntryPoint = "notify_cancel")]
-    private static extern uint DarwinNotifyCancel(int token);
-
-    private const uint NotifyStatusOk = 0;
-
-    /// <summary>
-    /// Registers for macOS Focus/DND state change notifications via Darwin notification center.
-    /// Call once at app startup. Safe to call on non-macOS platforms (no-op).
-    /// </summary>
-    public static void InitializeFocusMonitor()
-    {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.OSX) || _macFocusMonitorInitialized)
-            return;
-
-        _macFocusMonitorInitialized = true;
-
-        try
-        {
-            if (DarwinNotifyRegisterCheck("com.apple.donotdisturb.stateChanged", out _macFocusToken) != NotifyStatusOk)
-                _macFocusToken = -1;
-
-            // Consume the initial "dirty" flag so the first call to HasPendingFocusChange() is clean
-            if (_macFocusToken >= 0)
-                DarwinNotifyCheck(_macFocusToken, out _);
-        }
-        catch
-        {
-            _macFocusToken = -1;
-        }
-    }
-
-    /// <summary>
-    /// Returns true if a Focus/DND state change has been posted since the last call.
-    /// This is a trivial in-process memory read — no subprocess, no IPC, safe to poll frequently.
-    /// Returns false on non-macOS platforms or if the monitor failed to initialize.
-    /// </summary>
-    public static bool HasPendingFocusChange()
-    {
-        if (_macFocusToken < 0)
-            return false;
-
-        try
-        {
-            if (DarwinNotifyCheck(_macFocusToken, out int check) == NotifyStatusOk && check != 0)
-            {
-                // Darwin notify fired — Focus/DND state changed.
-                // Signal the caller to do a full re-check via IsMacDoNotDisturbActive().
-                return true;
-            }
-        }
-        catch { /* P/Invoke failure — monitor is broken */ }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Cleans up the Darwin notification registration. Call on app shutdown.
-    /// </summary>
-    public static void CleanupFocusMonitor()
-    {
-        if (_macFocusToken >= 0)
-        {
-            DarwinNotifyCancel(_macFocusToken);
-            _macFocusToken = -1;
-        }
-    }
-
-    // ── Linux: DND + fullscreen detection ──
-
-    /// <summary>
-    /// Linux DND detection. Tries KDE D-Bus Inhibited property first,
-    /// then falls back to GNOME gsettings show-banners.
-    /// </summary>
     private static bool IsLinuxDndActive()
     {
-        return IsLinuxDndViaKde() ?? IsLinuxDndViaGnome() ?? false;
-    }
-
-    /// <summary>KDE Plasma: org.freedesktop.Notifications.Inhibited property.</summary>
-    private static bool? IsLinuxDndViaKde()
-    {
-        var output = RunProcess("dbus-send",
+        // Linux: KDE answers "variant  boolean true" here. GNOME has no such property and keeps a setting.
+        var kde = ProcessRunner.Run("dbus-send",
             "--session", "--print-reply",
             "--dest=org.freedesktop.Notifications",
             "/org/freedesktop/Notifications",
             "org.freedesktop.DBus.Properties.Get",
             "string:org.freedesktop.Notifications",
             "string:Inhibited");
+        if (kde.Contains("boolean", StringComparison.Ordinal))
+            return kde.Contains("boolean true", StringComparison.Ordinal);
 
-        if (string.IsNullOrWhiteSpace(output)) return null;
-
-        // D-Bus reply: "variant  boolean true" or "variant  boolean false"
-        if (output.Contains("boolean true", StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (output.Contains("boolean false", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        return null; // Unexpected format or error (e.g., GNOME returns InvalidArgs)
+        return ProcessRunner.Run("gsettings", "get", "org.gnome.desktop.notifications", "show-banners").Trim() == "false";
     }
 
-    /// <summary>GNOME: gsettings show-banners (false = DND active).</summary>
-    private static bool? IsLinuxDndViaGnome()
-    {
-        var output = RunProcess("gsettings", "get",
-            "org.gnome.desktop.notifications", "show-banners");
-
-        if (string.IsNullOrWhiteSpace(output)) return null;
-
-        var trimmed = output.Trim();
-        if (trimmed == "false") return true;  // banners off = DND on
-        if (trimmed == "true") return false;
-
-        return null;
-    }
-
-    /// <summary>
-    /// Linux fullscreen detection via xprop + xdotool on X11.
-    /// Returns false on Wayland (no reliable unprivileged API).
-    /// </summary>
     private static bool IsLinuxFullscreenActive()
     {
-        // Only works on X11 — xdotool/xprop don't work on native Wayland
+        // Linux: Wayland has no way to ask for the active window.
         var sessionType = Environment.GetEnvironmentVariable("XDG_SESSION_TYPE");
         if (sessionType != null && sessionType.Equals("wayland", StringComparison.OrdinalIgnoreCase))
             return false;
 
-        // Get active window ID
-        var windowIdStr = RunProcess("xdotool", "getactivewindow").Trim();
-        if (string.IsNullOrEmpty(windowIdStr) || !long.TryParse(windowIdStr, out _))
-            return false;
-
-        // Check if it has _NET_WM_STATE_FULLSCREEN
-        var xpropOutput = RunProcess("xprop", "-id", windowIdStr, "_NET_WM_STATE");
-        return xpropOutput.Contains("_NET_WM_STATE_FULLSCREEN", StringComparison.Ordinal);
+        // Linux: xprop answers "_NET_ACTIVE_WINDOW(WINDOW): window id # 0x3a00007".
+        var activeWindow = ProcessRunner.Run("xprop", "-root", "_NET_ACTIVE_WINDOW").Split('#')[^1].Trim();
+        return activeWindow.StartsWith("0x", StringComparison.Ordinal)
+            && ProcessRunner.Run("xprop", "-id", activeWindow, "_NET_WM_STATE")
+                .Contains("_NET_WM_STATE_FULLSCREEN", StringComparison.Ordinal);
     }
-
-    // ── Secure Process Helpers ───────────────────────────────────
-
-    /// <summary>
-    /// Runs a subprocess with arguments passed via ArgumentList (not Arguments string)
-    /// to prevent argument injection. Output is bounded and the process is killed
-    /// if it exceeds the timeout.
-    /// </summary>
-    private static string RunProcess(string command, params string[] args)
-    {
-        using var process = new Process();
-        process.StartInfo = new ProcessStartInfo
-        {
-            FileName = Constants.ResolveCommand(command),
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-
-        foreach (var arg in args)
-            process.StartInfo.ArgumentList.Add(arg);
-
-        process.Start();
-        return ReadOutputWithTimeout(process);
-    }
-
-    /// <summary>
-    /// Runs a subprocess that receives input via stdin (e.g., osascript with hardcoded scripts).
-    /// </summary>
-    private static string RunProcessWithStdin(string command, string stdinContent, int? timeoutMs = null)
-    {
-        using var process = new Process();
-        process.StartInfo = new ProcessStartInfo
-        {
-            FileName = Constants.ResolveCommand(command),
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-
-        process.Start();
-        process.StandardInput.Write(stdinContent);
-        process.StandardInput.Close();
-        return ReadOutputWithTimeout(process, timeoutMs ?? ProcessTimeoutMs);
-    }
-
-    /// <summary>
-    /// Reads stdout with bounded size and enforced timeout.
-    /// Kills the process if it doesn't complete in time to prevent thread deadlocks.
-    /// </summary>
-    private static string ReadOutputWithTimeout(Process process, int timeoutMs = 0)
-    {
-        if (timeoutMs <= 0) timeoutMs = ProcessTimeoutMs;
-        var outputBuffer = new StringBuilder();
-        using var outputDone = new ManualResetEventSlim(false);
-        var bytesRead = 0;
-
-        // Read asynchronously so we can enforce the timeout
-        process.OutputDataReceived += (_, e) =>
-        {
-            if (e.Data == null)
-            {
-                outputDone.Set();
-                return;
-            }
-
-            // Bound the output to prevent OOM from malicious/runaway subprocess
-            bytesRead += e.Data.Length;
-            if (bytesRead <= MaxOutputBytes)
-            {
-                outputBuffer.AppendLine(e.Data);
-            }
-        };
-
-        process.BeginOutputReadLine();
-
-        // Wait for output AND process exit within timeout
-        if (!outputDone.Wait(timeoutMs))
-        {
-            // Timeout — kill the process to prevent indefinite blocking
-            try { process.Kill(); } catch { /* best effort */ }
-            Logger.Debug("Killed timed-out subprocess: {Command}", process.StartInfo.FileName);
-        }
-
-        // Wait briefly for process exit after kill
-        process.WaitForExit(500);
-
-        return outputBuffer.ToString();
-    }
-}
-
-/// <summary>
-/// Describes the current suppression state for notification delivery decisions.
-/// </summary>
-public sealed class NotificationSuppressionState
-{
-    public bool IsDoNotDisturb { get; init; }
-    public bool IsFullscreen { get; init; }
-
-    /// <summary>True if any suppression condition is active.</summary>
-    public bool ShouldSuppressToast => IsDoNotDisturb || IsFullscreen;
-
-    /// <summary>Sound should be suppressed in DND, but allowed in fullscreen (user may have headphones).</summary>
-    public bool ShouldSuppressSound => IsDoNotDisturb;
 }

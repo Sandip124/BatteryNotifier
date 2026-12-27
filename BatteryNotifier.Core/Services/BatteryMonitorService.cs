@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using BatteryNotifier.Core.Logger;
+using BatteryNotifier.Core.Models;
 using BatteryNotifier.Core.Providers;
 using BatteryNotifier.Core.Store;
 using BatteryNotifier.Core.Utils;
@@ -9,28 +11,31 @@ namespace BatteryNotifier.Core.Services;
 
 public sealed class BatteryMonitorService : IDisposable
 {
-    private static readonly Lazy<BatteryMonitorService> _instance =
+    private static readonly Lazy<BatteryMonitorService> LazyInstance =
         new Lazy<BatteryMonitorService>(() => new BatteryMonitorService());
 
-    public static BatteryMonitorService Instance => _instance.Value;
+    public static BatteryMonitorService Instance => LazyInstance.Value;
 
-    private readonly object _statusLock = new();
+    private readonly Lock _statusLock = new();
     private BatteryInfo? _lastPowerStatus;
 
-    // macOS: Darwin notify covers plug/unplug AND level changes — poll infrequently as safety net.
-    // Windows: WMI covers plug/unplug only — poll every 60s for level changes (reduced to 5s if WMI fails).
+    // Windows: WMI reports plugging in, not the level, so poll for it. On macOS the notification covers
+    // both.
     private static readonly int DefaultPollMs =
-        OperatingSystem.IsMacOS() ? 120_000   // 2 min safety net (Darwin notify is primary)
-        : 60_000;                             // Windows: WMI handles plug/unplug, poll for % changes
+        OperatingSystem.IsMacOS() ? 120_000
+        : 60_000;
 
     private int _actualPollMs = DefaultPollMs;
 
-    public event EventHandler<BatteryStatusEventArgs>? BatteryStatusChanged;
-    public event EventHandler<BatteryStatusEventArgs>? PowerLineStatusChanged;
+    public event EventHandler? BatteryStatusChanged;
+
+    public event EventHandler? PowerLineStatusChanged;
 
     private readonly ILogger _logger;
     private CancellationTokenSource? _cts;
-    private IDisposable? _powerEventWatcher;
+#if WINDOWS
+    private System.Management.ManagementEventWatcher? _powerEventWatcher;
+#endif
     private int _macNotifyToken = -1;
     private int _macNotifyFd = -1;
     private Thread? _macNotifyThread;
@@ -40,10 +45,8 @@ public sealed class BatteryMonitorService : IDisposable
     {
         _logger = BatteryNotifierAppLogger.ForContext<BatteryMonitorService>();
 
-        // Ensure settings are loaded (triggers migration if needed)
         _ = AppSettings.Instance;
 
-        // Synchronous initial check so BatteryManagerStore is populated before UI reads it
         CheckBatteryAndPowerStatus(forceCheck: false, publishNotifications: false);
 
         if (OperatingSystem.IsWindows())
@@ -59,6 +62,7 @@ public sealed class BatteryMonitorService : IDisposable
         _ = RunBatteryLevelMonitorAsync(_cts.Token);
     }
 
+    [SupportedOSPlatform("windows")]
     private void InitializeWmiWatcher()
     {
 #if WINDOWS
@@ -76,19 +80,17 @@ public sealed class BatteryMonitorService : IDisposable
             _logger.Error(ex, "Failed to initialize WMI Power event watcher. Falling back to faster polling.");
         }
 #endif
-        // WMI not available (not compiled, trimmed, or failed) — poll aggressively for both events and level
         _actualPollMs = 5_000;
         _logger.Information("WMI unavailable, using {Interval}ms polling fallback", _actualPollMs);
     }
 
 #if WINDOWS
+    [SupportedOSPlatform("windows")]
     private void OnWmiPowerEvent(object sender, System.Management.EventArrivedEventArgs e)
     {
         CheckBatteryAndPowerStatus(forceCheck: true);
     }
 #endif
-
-    // ── macOS: Darwin notify API for instant power source changes ──
 
     [DllImport("libSystem.dylib")]
     private static extern int notify_register_file_descriptor(
@@ -130,7 +132,6 @@ public sealed class BatteryMonitorService : IDisposable
                 IsBackground = true
             };
             _macNotifyThread.Start();
-
         }
         catch (Exception ex)
         {
@@ -140,11 +141,10 @@ public sealed class BatteryMonitorService : IDisposable
 
     private void MacPowerNotifyLoop()
     {
-        // Each notification delivers a 4-byte int (the token) on the fd.
+        // macOS: each notification is a 4 byte token on the file descriptor.
         var buf = new byte[4];
         while (!_disposed)
         {
-            // Blocks until a power source change notification arrives
             var bytesRead = read(_macNotifyFd, buf, 4);
             if (bytesRead <= 0 || _disposed) break;
 
@@ -162,9 +162,9 @@ public sealed class BatteryMonitorService : IDisposable
                 CheckBatteryAndPowerStatus();
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException ex)
         {
-            // Expected on shutdown
+            _logger.Verbose(ex, "Battery level monitor stopped.");
         }
     }
 
@@ -175,18 +175,18 @@ public sealed class BatteryMonitorService : IDisposable
         var currentStatus = BatteryInfoProvider.GetBatteryInfo();
 
         if (currentStatus.BatteryChargeStatus is BatteryChargeStatus.NoSystemBattery or BatteryChargeStatus.Unknown)
+        {
+            UpdateBatteryManagerStore(currentStatus);
             return;
+        }
 
         BatteryChangeResult change;
         lock (_statusLock)
         {
-            var settings = AppSettings.Instance;
-            change = EvaluateBatteryChange(
-                _lastPowerStatus, currentStatus,
-                settings.LowBatteryNotificationValue, settings.FullBatteryNotificationValue, forceCheck);
+            change = EvaluateBatteryChange(_lastPowerStatus, currentStatus, forceCheck);
         }
 
-        UpdateBatteryManagerStore(currentStatus, change.CurrentLevel);
+        UpdateBatteryManagerStore(currentStatus);
 
         if (change.ShouldUpdateUI)
         {
@@ -201,12 +201,13 @@ public sealed class BatteryMonitorService : IDisposable
                 ResetNotificationTrackers();
         }
 
-        // Publish alert notifications only on real state transitions (level or power changed).
-        // forceCheck is for UI refresh only — it should not trigger notifications when nothing changed.
-        if (publishNotifications && change.ShouldPublishNotification)
-        {
+        if (!publishNotifications || !change.ShouldPublishNotification) return;
+
+        if (change.ShouldFirePowerLineChanged && !AppSettings.Instance.AcAlerts)
+            AlertEvaluationService.Instance.StayQuietAfterPowerChange(
+                AppSettings.Instance.Alerts, change.CurrentLevel, currentStatus.PowerLineStatus);
+        else
             PublishAlertNotifications(currentStatus, change.CurrentLevel);
-        }
     }
 
     private void FireUIEvents(BatteryInfo currentStatus, BatteryChangeResult change)
@@ -215,7 +216,7 @@ public sealed class BatteryMonitorService : IDisposable
         {
             _logger.Information("Power line state changed: {Status} (battery {Level}%)",
                 currentStatus.PowerLineStatus, change.CurrentLevel);
-            PowerLineStatusChanged?.Invoke(this, CreateBatteryEventArgs(currentStatus));
+            PowerLineStatusChanged?.Invoke(this, EventArgs.Empty);
         }
 
         if (change.ShouldPublishNotification)
@@ -224,13 +225,19 @@ public sealed class BatteryMonitorService : IDisposable
                 change.CurrentLevel, currentStatus.BatteryChargeStatus, currentStatus.PowerLineStatus);
         }
 
-        BatteryStatusChanged?.Invoke(this, CreateBatteryEventArgs(currentStatus));
+        BatteryStatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void ResetNotificationTrackers()
     {
+        if (!AppSettings.Instance.AcAlerts)
+        {
+            _logger.Information("AC Alerts disabled — not resetting notification trackers on power line change");
+            return;
+        }
+
         _logger.Information("Resetting notification trackers due to power line change");
-        NotificationService.Instance.ResetAllTrackers();
+        NotificationService.Instance.ClearPendingNotifications();
         AlertEvaluationService.Instance.ResetAll();
     }
 
@@ -238,72 +245,54 @@ public sealed class BatteryMonitorService : IDisposable
     {
         if (ShouldSuppressNotifications(currentStatus))
         {
-            _logger.Information("Notification suppressed: external display detected (charger must stay connected)");
+            _logger.Information("Notification suppressed: macOS clamshell mode (lid closed) — charger must stay connected");
             return;
         }
 
-        var alerts = AppSettings.Instance.Alerts;
         var triggered = AlertEvaluationService.Instance.EvaluateAlerts(
-            alerts, currentLevel, currentStatus.BatteryChargeStatus, currentStatus.PowerLineStatus);
+            AppSettings.Instance.Alerts, currentLevel, currentStatus.PowerLineStatus);
 
         if (triggered.Count == 0) return;
 
-        // When multiple overlapping alerts trigger, only publish the narrowest one
-        // to avoid spamming the user with duplicate notifications for the same event.
-        var alert = triggered.Count == 1
-            ? triggered[0]
-            : triggered.MinBy(a => a.UpperBound - a.LowerBound)!;
-
-        var escalation = NotificationService.Instance.GetEscalationCount(alert.Id);
+        var alert = SelectNarrowestAlert(triggered);
+        var escalation = AlertEvaluationService.Instance.GetEscalationCount(alert.Id);
         var message = NotificationTemplates.GetAlertMessage(alert, currentLevel, escalation);
+
         _logger.Information("Publishing alert '{Label}' ({Id}) at {Level}%: {Message}",
             alert.Label, alert.Id, currentLevel, message);
-
-        // Critical priority for battery ≤10% while discharging — bypasses backoff and silencing
-        var priority = currentLevel <= 10
-            && currentStatus.BatteryChargeStatus != BatteryChargeStatus.Charging
-            ? NotificationPriority.Critical
-            : NotificationPriority.Normal;
 
         NotificationService.Instance.PublishNotification(new NotificationMessageEventArgs
         {
             Message = message,
-            Type = NotificationType.Global,
-            Duration = Constants.DefaultNotificationTimeout,
             Tag = alert.Id,
-            Priority = priority
+            Priority = DeterminePriority(currentLevel, currentStatus.BatteryChargeStatus)
         });
     }
 
-    private static void UpdateBatteryManagerStore(BatteryInfo currentStatus, int currentLevel)
-    {
-        bool isPluggedIn = currentStatus.PowerLineStatus == BatteryPowerLineStatus.Online &&
-                           currentStatus.BatteryChargeStatus != BatteryChargeStatus.NoSystemBattery;
-        bool isActivelyCharging = currentStatus.BatteryChargeStatus == BatteryChargeStatus.Charging;
-        BatteryManagerStore.Instance.SetChargingState(isActivelyCharging, isPluggedIn);
-        BatteryManagerStore.Instance.SetBatteryState(currentLevel);
-        BatteryManagerStore.Instance.SetBatteryLife(currentStatus.BatteryLifeRemaining);
-        BatteryManagerStore.Instance.SetBatteryLifePercentage(Math.Round(currentStatus.BatteryLifePercent * 100, 0));
-        BatteryManagerStore.Instance.SetHasNoBattery(
-            currentStatus.BatteryChargeStatus == BatteryChargeStatus.NoSystemBattery);
-        BatteryManagerStore.Instance.SetIsUnknown(
-            currentStatus.BatteryChargeStatus == BatteryChargeStatus.Unknown);
-    }
+    private static BatteryAlert SelectNarrowestAlert(List<BatteryAlert> triggered) =>
+        triggered.Count == 1
+            ? triggered[0]
+            : triggered.MinBy(a => a.UpperBound - a.LowerBound)!;
 
-    private static BatteryStatusEventArgs CreateBatteryEventArgs(BatteryInfo status)
+    private static NotificationPriority DeterminePriority(int currentLevel, BatteryChargeStatus chargeStatus) =>
+        currentLevel <= 10 && chargeStatus != BatteryChargeStatus.Charging
+            ? NotificationPriority.Critical
+            : NotificationPriority.Normal;
+
+    private static int Percent(BatteryInfo status) => (int)(status.BatteryLifePercent * 100);
+
+    private static void UpdateBatteryManagerStore(BatteryInfo currentStatus)
     {
-        var level = (int)(status.BatteryLifePercent * 100);
-        var settings = AppSettings.Instance;
-        return new BatteryStatusEventArgs
-        {
-            BatteryLevel = level,
-            IsCharging = status.PowerLineStatus == BatteryPowerLineStatus.Online,
-            IsLowBattery = level <= settings.LowBatteryNotificationValue,
-            IsFullBattery = level >= settings.FullBatteryNotificationValue,
-            PowerLineStatus = status.PowerLineStatus,
-            BatteryChargeStatus = status.BatteryChargeStatus,
-            BatteryLifeRemaining = status.BatteryLifeRemaining
-        };
+        var chargeStatus = currentStatus.BatteryChargeStatus;
+        bool isPluggedIn = currentStatus.PowerLineStatus == BatteryPowerLineStatus.Online &&
+                           chargeStatus != BatteryChargeStatus.NoSystemBattery;
+
+        var store = BatteryManagerStore.Instance;
+        store.SetChargingState(chargeStatus == BatteryChargeStatus.Charging, isPluggedIn);
+        store.SetBatteryLife(currentStatus.BatteryLifeRemaining);
+        store.SetBatteryLifePercentage(Math.Round(currentStatus.BatteryLifePercent * 100, 0));
+        store.SetHasNoBattery(chargeStatus == BatteryChargeStatus.NoSystemBattery);
+        store.SetIsUnknown(chargeStatus == BatteryChargeStatus.Unknown);
     }
 
     private static bool ShouldSuppressNotifications(BatteryInfo status)
@@ -311,48 +300,32 @@ public sealed class BatteryMonitorService : IDisposable
         if (!OperatingSystem.IsMacOS()) return false;
         if (status.PowerLineStatus != BatteryPowerLineStatus.Online) return false;
 
-        return HasExternalDisplay();
+        return IsClamshellMode();
     }
 
-    private static bool HasExternalDisplay()
+    internal static bool IsClamshellMode()
     {
+        if (!OperatingSystem.IsMacOS()) return false;
         try
         {
-            var output = ProcessRunner.Run("system_profiler", "SPDisplaysDataType");
-            if (string.IsNullOrWhiteSpace(output)) return false;
-
-            var lines = output.Split('\n');
-            int displayCount = lines.Count(l =>
-                l.TrimStart().StartsWith("Resolution:", StringComparison.OrdinalIgnoreCase));
-
-            if (displayCount == 0) return false;
-
-            bool hasBuiltIn = output.Contains("Built-in", StringComparison.OrdinalIgnoreCase)
-                           || output.Contains("Color LCD", StringComparison.OrdinalIgnoreCase);
-
-            return displayCount > 1 || (displayCount == 1 && !hasBuiltIn);
+            var output = ProcessRunner.Run("ioreg", "-r", "-k", "AppleClamshellState", "-d", "4");
+            return !string.IsNullOrEmpty(output)
+                && output.Contains("\"AppleClamshellState\" = Yes", StringComparison.OrdinalIgnoreCase);
         }
-        catch
+        catch (Exception ex)
         {
+            Serilog.Log.Debug(ex, "Clamshell detection failed");
             return false;
         }
     }
 
-    /// <summary>
-    /// Triggers an immediate battery status check (e.g., when the window becomes visible).
-    /// </summary>
     public void ForceCheck() => CheckBatteryAndPowerStatus(forceCheck: true);
 
-    /// <summary>
-    /// Evaluates what actions should be taken given a battery state transition.
-    /// Extracted for testability — the core decision logic of CheckBatteryAndPowerStatus.
-    /// </summary>
     internal static BatteryChangeResult EvaluateBatteryChange(
-        BatteryInfo? lastStatus, BatteryInfo currentStatus,
-        int lowThreshold, int fullThreshold, bool forceCheck)
+        BatteryInfo? lastStatus, BatteryInfo currentStatus, bool forceCheck)
     {
-        var currentLevel = (int)(currentStatus.BatteryLifePercent * 100);
-        var lastLevel = lastStatus != null ? (int)(lastStatus.BatteryLifePercent * 100) : 0;
+        var currentLevel = Percent(currentStatus);
+        var lastLevel = lastStatus != null ? Percent(lastStatus) : 0;
 
         bool powerLineChanged = lastStatus?.PowerLineStatus != currentStatus.PowerLineStatus;
         bool levelChanged = currentLevel != lastLevel;
@@ -387,44 +360,30 @@ public sealed class BatteryMonitorService : IDisposable
         _cts?.Dispose();
         _cts = null;
 
-        // Unsubscribe WMI event handler before disposing the watcher
 #if WINDOWS
-        if (_powerEventWatcher is System.Management.ManagementEventWatcher wmiWatcher)
+        if (OperatingSystem.IsWindows() && _powerEventWatcher != null)
         {
-            wmiWatcher.EventArrived -= OnWmiPowerEvent;
+            _powerEventWatcher.EventArrived -= OnWmiPowerEvent;
+            _powerEventWatcher.Dispose();
+            _powerEventWatcher = null;
         }
 #endif
-        _powerEventWatcher?.Dispose();
-        _powerEventWatcher = null;
 
-        // Clean up macOS Darwin notify resources.
-        // Closing the fd unblocks the read() call in MacPowerNotifyLoop.
         if (_macNotifyToken >= 0)
         {
-            notify_cancel(_macNotifyToken);
+            _ = notify_cancel(_macNotifyToken);
             _macNotifyToken = -1;
         }
         if (_macNotifyFd >= 0)
         {
-            close(_macNotifyFd);
+            _ = close(_macNotifyFd);
             _macNotifyFd = -1;
         }
-        // Wait for the notify thread to exit (read() returns after fd is closed)
+        // macOS: closing the file descriptor ends the blocking read.
         _macNotifyThread?.Join(3000);
         _macNotifyThread = null;
 
         BatteryStatusChanged = null;
         PowerLineStatusChanged = null;
     }
-}
-
-public sealed class BatteryStatusEventArgs : EventArgs
-{
-    public int BatteryLevel { get; set; }
-    public bool IsCharging { get; set; }
-    public bool IsLowBattery { get; set; }
-    public bool IsFullBattery { get; set; }
-    public BatteryPowerLineStatus PowerLineStatus { get; set; }
-    public BatteryChargeStatus BatteryChargeStatus { get; set; }
-    public int BatteryLifeRemaining { get; set; }
 }

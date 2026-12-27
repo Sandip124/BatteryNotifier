@@ -2,19 +2,23 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reactive;
-using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 using BatteryNotifier.Avalonia.Services;
 using BatteryNotifier.Core.Managers;
+using BatteryNotifier.Core.Services;
+using BatteryNotifier.Core.Utils;
 using ReactiveUI;
 namespace BatteryNotifier.Avalonia.ViewModels;
 
-public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
+public sealed class SoundPickerViewModel : ReactiveObject, IDisposable
 {
     private readonly SoundManager _soundManager = new();
-    private readonly CompositeDisposable _disposables = new();
+    private readonly Debouncer _filterDelay = new();
+    private readonly string? _currentSettingsValue;
     private List<SoundPickerGroup> _allGroups;
+    private SoundPickerItem? _playingItem;
 
     private bool _disposed;
 
@@ -25,44 +29,67 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
     public ReactiveCommand<SoundPickerItem, Unit> DeleteCustomCommand { get; }
 
     public Interaction<Unit, string?> BrowseFileInteraction { get; } = new();
-    public event Action? FilterChanged;
+
+    private const int SelectButtonNameMaxLength = 16;
 
     public SoundPickerItem? SelectedItem
     {
         get;
-        set => this.RaiseAndSetIfChanged(ref field, value);
+        set
+        {
+            if (field == value) return;
+            if (field != null) field.IsSelected = false;
+            field = value;
+            if (value != null) value.IsSelected = true;
+            this.RaisePropertyChanged();
+            this.RaisePropertyChanged(nameof(CanSelect));
+            this.RaisePropertyChanged(nameof(SelectButtonText));
+        }
     }
+
+    public bool CanSelect => SelectedItem != null;
+
+    public string SelectButtonText => SelectedItem is { } item
+        ? $"Select '{TruncateName(item.DisplayName)}'"
+        : "Select";
+
+    private static string TruncateName(string name) =>
+        name.Length <= SelectButtonNameMaxLength
+            ? name
+            : name[..(SelectButtonNameMaxLength - 1)] + "…";
 
     public string? SearchText
     {
         get;
-        set => this.RaiseAndSetIfChanged(ref field, value);
+        set
+        {
+            if (field == value) return;
+            this.RaiseAndSetIfChanged(ref field, value);
+            _filterDelay.Debounce(() => Dispatcher.UIThread.Post(() => ApplyFilter(SearchText)), 150);
+        }
     }
 
     public List<SoundPickerGroup> FilteredGroups
     {
         get;
-        private set => this.RaiseAndSetIfChanged(ref field, value);
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref field, value);
+            this.RaisePropertyChanged(nameof(HasNoResults));
+        }
     } = [];
+
+    public bool HasNoResults => FilteredGroups.Count == 0;
 
     public SoundPickerViewModel(string? currentSettingsValue, string sectionTitle)
     {
         PickerTitle = $"Choose {sectionTitle} Sound";
+        _currentSettingsValue = currentSettingsValue;
         _allGroups = BuildGroups();
-
-        // Set initial selection
-        if (!string.IsNullOrEmpty(currentSettingsValue))
-        {
-            SelectedItem = _allGroups
-                .SelectMany(g => g.Items)
-                .FirstOrDefault(i => string.Equals(i.SettingsValue, currentSettingsValue, StringComparison.Ordinal));
-        }
-
+        MarkCurrent();
         ApplyFilter(null);
 
-        var canSelect = this.WhenAnyValue(x => x.SelectedItem)
-            .Select(item => item != null);
-        SelectCommand = ReactiveCommand.Create(() => SelectedItem, canSelect);
+        SelectCommand = ReactiveCommand.Create(() => SelectedItem);
         CancelCommand = ReactiveCommand.Create(() => (SoundPickerItem?)null);
 
         ImportSoundCommand = ReactiveCommand.CreateFromTask(async () =>
@@ -73,13 +100,14 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
             var fileName = CustomSoundsLibrary.Import(path);
             if (fileName == null) return;
 
-            // Rebuild groups to include the new import
             _allGroups = BuildGroups();
+            MarkCurrent();
             ApplyFilter(SearchText);
-            FilterChanged?.Invoke();
 
-            // Auto-select the newly imported sound
             var settingsValue = CustomSoundsLibrary.ToSettingsValue(fileName);
+            FlashSequenceLibrary.Instance.Invalidate(settingsValue); 
+            if (AppSettings.Instance.ScreenFlashEnabled)
+                FlashSequenceLibrary.Instance.EnsureGenerated(settingsValue);
             SelectedItem = _allGroups
                 .SelectMany(g => g.Items)
                 .FirstOrDefault(i => i.SettingsValue == settingsValue);
@@ -91,25 +119,21 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
             if (fileName == null) return;
 
             CustomSoundsLibrary.Delete(fileName);
+            FlashSequenceLibrary.Instance.Invalidate(item.SettingsValue);
 
             if (SelectedItem == item)
                 SelectedItem = null;
 
             _allGroups = BuildGroups();
+            MarkCurrent();
             ApplyFilter(SearchText);
-            FilterChanged?.Invoke();
         });
+    }
 
-        this.WhenAnyValue(x => x.SearchText)
-            .Skip(1)
-            .Throttle(TimeSpan.FromMilliseconds(150))
-            .ObserveOn(RxApp.MainThreadScheduler)
-            .Subscribe(text =>
-            {
-                ApplyFilter(text);
-                FilterChanged?.Invoke();
-            })
-            .DisposeWith(_disposables);
+    private void MarkCurrent()
+    {
+        foreach (var item in _allGroups.SelectMany(g => g.Items))
+            item.IsCurrent = string.Equals(item.SettingsValue ?? "", _currentSettingsValue ?? "", StringComparison.Ordinal);
     }
 
     private void ApplyFilter(string? search)
@@ -130,6 +154,40 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
         FilteredGroups = filtered;
     }
 
+    public void TogglePreview(SoundPickerItem item)
+    {
+        if (item.IsPlaying)
+        {
+            StopPreview();
+            return;
+        }
+
+        StopPreview();
+
+        _playingItem = item;
+        item.IsPlaying = true;
+        _ = PlayThenResetAsync(item);
+    }
+
+    private async Task PlayThenResetAsync(SoundPickerItem item)
+    {
+        try
+        {
+            await PreviewItem(item).ConfigureAwait(false);
+        }
+        finally
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (_playingItem == item)
+                {
+                    item.IsPlaying = false;
+                    _playingItem = null;
+                }
+            });
+        }
+    }
+
     public async Task PreviewItem(SoundPickerItem item)
     {
         _soundManager.StopSound();
@@ -138,7 +196,6 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
         var source = item.SettingsValue;
         if (string.IsNullOrEmpty(source)) return;
 
-        // Built-in tones are short — preview with a cap. Other sounds play in full.
         bool isShortTone = BuiltInSounds.IsBuiltIn(source);
         int previewMs = isShortTone ? 5000 : 60_000;
         await _soundManager.PlaySoundAsync(source, loop: false, durationMs: previewMs).ConfigureAwait(false);
@@ -146,14 +203,20 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
 
     public void StopPreview()
     {
-        try { _soundManager.StopSound(); }
-        catch { /* best effort */ }
+        if (_playingItem != null)
+        {
+            _playingItem.IsPlaying = false;
+            _playingItem = null;
+        }
+
+        _soundManager.StopSound();
     }
 
     private static List<SoundPickerGroup> BuildGroups()
     {
         var groups = new List<SoundPickerGroup>
         {
+            new("Silent", [new(SoundPickerItem.NoSound, null)]),
             new("Full Battery — Calm",
             [
                 new("Zen", BuiltInSounds.ToSettingsValue("Zen")),
@@ -175,7 +238,6 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
             ]),
         };
 
-        // Add bundled "Editor's Choice" sounds grouped by category
         var catalog = BundledSounds.GetCatalog();
         var bundledByCategory = catalog
             .GroupBy(s => s.Category)
@@ -185,7 +247,6 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
             .ToList();
         groups.AddRange(bundledByCategory);
 
-        // Add custom library sounds if any exist
         var customFiles = CustomSoundsLibrary.ListAll();
         if (customFiles.Count > 0)
         {
@@ -206,7 +267,7 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
         _disposed = true;
         StopPreview();
         _soundManager.Dispose();
-        _disposables.Dispose();
+        _filterDelay.Dispose();
     }
 }
 
@@ -218,11 +279,32 @@ public sealed class SoundPickerGroup(string title, List<SoundPickerItem> items)
 
 public sealed class SoundPickerItem : ReactiveObject
 {
+    public const string NoSound = "No sound";
+
     public string Name { get; }
     public string? SettingsValue { get; }
     public bool IsCustomLibraryItem { get; init; }
 
     public string DisplayName => Name;
+    public bool HasSound => SettingsValue != null;
+
+    public bool IsPlaying
+    {
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
+    public bool IsSelected
+    {
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
+    public bool IsCurrent
+    {
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
+    }
 
     public SoundPickerItem(string name, string? settingsValue)
     {

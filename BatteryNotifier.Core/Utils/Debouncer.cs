@@ -1,10 +1,12 @@
-﻿namespace BatteryNotifier.Core.Utils
+using Serilog;
+
+namespace BatteryNotifier.Core.Utils
 {
     public sealed class Debouncer : IDisposable
     {
         private Timer? _timer;
         private Action? _taskToRun;
-        private readonly object _lock = new();
+        private readonly Lock _lock = new();
         private bool _disposed;
 
         public void Debounce(Action task, int interval = Constants.DefaultNotificationTimeout)
@@ -21,7 +23,6 @@
                 _taskToRun = task;
                 _timer?.Dispose();
 
-                // Create a new timer that fires once after the interval
                 _timer = new Timer(_ =>
                 {
                     lock (_lock)
@@ -34,10 +35,10 @@
                         {
                             action?.Invoke();
                         }
-                        catch (Exception)
+                        // .NET: an unhandled exception in a timer callback ends the process.
+                        catch (Exception ex)
                         {
-                            // Swallow — an unhandled exception on a ThreadPool timer
-                            // callback would crash the process.
+                            Log.Error(ex, "A delayed action failed");
                         }
                     }
                 }, null, interval, Timeout.Infinite);

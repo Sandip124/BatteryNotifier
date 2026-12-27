@@ -1,17 +1,20 @@
 using System;
 using System.ComponentModel;
 using System.Linq;
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media.Transformation;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
+using BatteryNotifier.Avalonia.Services;
 using BatteryNotifier.Avalonia.ViewModels;
+using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Services;
 using BatteryNotifier.Core.Utils;
+using Serilog;
 
 namespace BatteryNotifier.Avalonia.Views;
 
@@ -24,27 +27,37 @@ public partial class MainWindow : Window
 
     private static Transitions MakeSettingsTransitions(Easing easing) => new()
     {
-        new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = SettingsAnimDuration, Easing = easing },
-        new DoubleTransition { Property = Visual.OpacityProperty, Duration = SettingsOpacityDuration, Easing = easing }
+        new TransformOperationsTransition { Property = RenderTransformProperty, Duration = SettingsAnimDuration, Easing = easing },
+        new DoubleTransition { Property = OpacityProperty, Duration = SettingsOpacityDuration, Easing = easing }
     };
+
+    private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext<MainWindow>();
 
     private readonly Debouncer _positionSaveDebouncer = new();
     private const int TrayMargin = 8;
     private INotifyPropertyChanged? _subscribedViewModel;
     private MainWindowViewModel? _subscribedMainVm;
-    private bool _isSettingsAnimating;
+    private IDisposable? _settingsAnimation;
+
+    private const int AutoHideGraceMs = 150;
+    private const int TopmostBumpMs = 200;
+    private static readonly TimeSpan ShowSettleTime = TimeSpan.FromMilliseconds(500);
+    private DateTime _suppressAutoHideUntil;
+    private bool _autoHidePending;
+    private bool _activatedSinceShown;
 
     public MainWindow()
     {
         InitializeComponent();
 
-        // Linux WMs (GNOME, KDE) ignore ExtendClientAreaToDecorationsHint and draw
-        // their own title bar with min/max/close buttons. Remove decorations entirely
-        // on Linux so the app renders the same chromeless look as Windows/macOS.
-        // X11 does not support AcrylicBlur — use Transparent so rounded corners show.
+        Deactivated += (_, _) => ScheduleAutoHideCheck();
+        Activated += (_, _) => _activatedSinceShown = true;
+
+        // Linux: window managers ignore the client area hint and draw a title bar, and X11 has no acrylic
+        // blur.
         if (OperatingSystem.IsLinux())
         {
-            SystemDecorations = SystemDecorations.None;
+            WindowDecorations = WindowDecorations.None;
             TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
         }
     }
@@ -53,9 +66,11 @@ public partial class MainWindow : Window
     {
         base.OnPropertyChanged(change);
 
-        if (change.Property == IsVisibleProperty && DataContext is MainWindowViewModel vm)
+        // Linux: the window hides by minimizing, and IsVisible stays true.
+        if ((change.Property == IsVisibleProperty || change.Property == WindowStateProperty)
+            && DataContext is MainWindowViewModel vm)
         {
-            vm.OnWindowVisibilityChanged(IsVisible);
+            vm.OnWindowVisibilityChanged(IsOnScreen);
         }
     }
 
@@ -63,7 +78,6 @@ public partial class MainWindow : Window
     {
         base.OnDataContextChanged(e);
 
-        // Unsubscribe from previous DataContext to prevent leak
         if (_subscribedViewModel != null)
         {
             _subscribedViewModel.PropertyChanged -= OnViewModelPropertyChanged;
@@ -88,10 +102,6 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// Positions the window near the platform's notification area.
-    /// macOS: top-right (below menu bar). Windows/Linux: bottom-right (above taskbar).
-    /// </summary>
     public void PositionNearNotificationArea()
     {
         var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
@@ -103,16 +113,14 @@ public partial class MainWindow : Window
         var winWidth = (int)(Width * scaling);
         var winHeight = (int)(Height * scaling);
 
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        if (OperatingSystem.IsMacOS())
         {
-            // macOS: menu bar is at the top, tray icons are top-right
             Position = new PixelPoint(
                 workArea.Right - winWidth - TrayMargin,
                 workArea.Y + TrayMargin);
         }
         else
         {
-            // Windows / Linux: taskbar is typically at the bottom
             Position = new PixelPoint(
                 workArea.Right - winWidth - TrayMargin,
                 workArea.Bottom - winHeight - TrayMargin);
@@ -125,6 +133,13 @@ public partial class MainWindow : Window
         {
             BeginMoveDrag(e);
         }
+    }
+
+    private void Logo_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        e.Handled = true;
+        TrayIconService.OpenAbout();
     }
 
     private void HealthBar_PointerPressed(object? sender, PointerPressedEventArgs e)
@@ -144,7 +159,6 @@ public partial class MainWindow : Window
         {
             var saved = new PixelPoint(settings.WindowPositionX.Value, settings.WindowPositionY.Value);
 
-            // Validate the saved position is still on a visible screen
             var isOnScreen = Screens.All.Any(screen => screen.WorkingArea.Contains(saved));
 
             if (isOnScreen)
@@ -176,45 +190,116 @@ public partial class MainWindow : Window
         if (e.PropertyName != nameof(MainWindowViewModel.CurrentView)) return;
         if (sender is not MainWindowViewModel vm) return;
 
-        // Only handle open — close is driven by SettingsCloseRequested event
-        // so the content stays visible during the slide-out animation
         if (vm.CurrentView != null)
             AnimateSettingsOpen();
     }
 
     private void AnimateSettingsOpen()
     {
-        if (_isSettingsAnimating) return;
-        _isSettingsAnimating = true;
+        _settingsAnimation?.Dispose();
 
         SettingsContent.Transitions = MakeSettingsTransitions(new CubicEaseOut());
         SettingsContent.Opacity = 0;
         SettingsContent.RenderTransform = SettingsOffScreen;
         SettingsContent.IsVisible = true;
 
-        DispatcherTimer.RunOnce(() =>
+        _settingsAnimation = DispatcherTimer.RunOnce(() =>
         {
             SettingsContent.Opacity = 1;
             SettingsContent.RenderTransform = SettingsOnScreen;
         }, TimeSpan.FromMilliseconds(16));
-
-        DispatcherTimer.RunOnce(() => _isSettingsAnimating = false, SettingsAnimDuration);
     }
 
     private void AnimateSettingsClose()
     {
-        if (_isSettingsAnimating) return;
-        _isSettingsAnimating = true;
+        _settingsAnimation?.Dispose();
 
         SettingsContent.Transitions = MakeSettingsTransitions(new CubicEaseIn());
         SettingsContent.Opacity = 0;
         SettingsContent.RenderTransform = SettingsOffScreen;
 
-        DispatcherTimer.RunOnce(() =>
+        _settingsAnimation = DispatcherTimer.RunOnce(() => SettingsContent.IsVisible = false, SettingsAnimDuration);
+    }
+
+    // Linux: a minimized window still reports IsVisible, so use this to ask whether the user can see it.
+    public bool IsOnScreen => IsVisible && WindowState != WindowState.Minimized;
+
+    // Linux: Mutter refuses Activate after a click in the panel, so raise the window with Topmost.
+    public void BringToFront()
+    {
+        Activate();
+
+        if (!OperatingSystem.IsLinux()) return;
+
+        Topmost = true;
+        DispatcherTimer.RunOnce(() => Topmost = false, TimeSpan.FromMilliseconds(TopmostBumpMs));
+    }
+
+    public void ScheduleAutoHideCheck()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
         {
-            SettingsContent.IsVisible = false;
-            _isSettingsAnimating = false;
-        }, SettingsAnimDuration);
+            Dispatcher.UIThread.Post(ScheduleAutoHideCheck);
+            return;
+        }
+
+        if (_autoHidePending) return;
+        _autoHidePending = true;
+        DispatcherTimer.RunOnce(EvaluateAutoHide, TimeSpan.FromMilliseconds(AutoHideGraceMs));
+    }
+
+    public void NotifyShown() => _suppressAutoHideUntil = DateTime.UtcNow + ShowSettleTime;
+
+    private void EvaluateAutoHide()
+    {
+        _autoHidePending = false;
+
+        if (!IsVisible || IsActive) return;
+        if (DateTime.UtcNow < _suppressAutoHideUntil)
+        {
+            ScheduleAutoHideCheck();
+            return;
+        }
+        if (OwnedWindows.Count > 0) return;
+
+        // Linux: a window can be shown without focus and then get a stray Deactivated, so hide only after a
+        // real activation.
+        if (OperatingSystem.IsLinux() && !_activatedSinceShown) return;
+
+        var appFocused = AppFocusTracker.IsApplicationFocused();
+        if (appFocused == true) return;
+        if (appFocused == null && AnyAppWindowActive()) return;
+
+        Logger.Debug("Auto-hiding flyout: focus left the app (appFocused={AppFocused})", appFocused);
+        HideToTray();
+    }
+
+    private static bool AnyAppWindowActive()
+    {
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
+            return false;
+
+        foreach (var w in desktop.Windows)
+            if (w.IsActive) return true;
+        return false;
+    }
+
+    public void HideToTray()
+    {
+        Logger.Debug("HideToTray: isVisible={IsVisible} state={State}", IsVisible, WindowState);
+        _activatedSinceShown = false;
+
+        // Linux: the tray can be missing, which would strand an unmapped window, so minimize to the dock.
+        if (OperatingSystem.IsLinux())
+        {
+            WindowState = WindowState.Minimized;
+        }
+        else
+        {
+            Hide();
+        }
+
+        EfficiencyModeService.SetWindowVisible(false);
     }
 
     protected override void OnClosed(EventArgs e)

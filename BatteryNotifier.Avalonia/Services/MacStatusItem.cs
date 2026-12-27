@@ -1,0 +1,325 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using Avalonia.Threading;
+using BatteryNotifier.Core.Logger;
+using Serilog;
+
+namespace BatteryNotifier.Avalonia.Services;
+
+internal readonly record struct MacMenuItem(string Title, int Tag, bool IsSeparator, IReadOnlyList<MacMenuItem>? Submenu)
+{
+    public static MacMenuItem Separator { get; } = new(string.Empty, -1, true, null);
+    public static MacMenuItem Item(string title, int tag) => new(title, tag, false, null);
+    public static MacMenuItem Sub(string title, IReadOnlyList<MacMenuItem> children) => new(title, -1, false, children);
+}
+
+// Avalonia: on macOS, TrayIcon opens its menu on every click and never raises Clicked, so use NSStatusItem.
+internal static class MacStatusItem
+{
+    private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("MacStatusItem");
+
+    private const double NSVariableStatusItemLength = -1.0;
+    private const long NSEventTypeLeftMouseUp = 2;
+    private const long NSEventTypeRightMouseUp = 4;
+    private const ulong NSEventMaskLeftMouseUp = 1UL << 2;
+    private const ulong NSEventMaskRightMouseUp = 1UL << 4;
+    private const ulong NSEventModifierFlagControl = 1UL << 18;
+
+    private static IntPtr _statusItem;
+    private static IntPtr _button;
+    private static IntPtr _target;
+
+    private static Action? _onLeftClick;
+    private static Func<IReadOnlyList<MacMenuItem>>? _menuProvider;
+    private static Action<int>? _onMenuItem;
+
+    // .NET: a delegate that only native code holds can be collected, so keep it referenced.
+    private static readonly ClickHandler ClickImpl = OnStatusItemClicked;
+    private static readonly ClickHandler MenuImpl = OnMenuItemClicked;
+
+    public static bool IsInstalled => _statusItem != IntPtr.Zero;
+
+    public static bool Install(
+        byte[] iconPng,
+        Action onLeftClick,
+        Func<IReadOnlyList<MacMenuItem>> menuProvider,
+        Action<int> onMenuItem)
+    {
+        if (!OperatingSystem.IsMacOS()) return false;
+        if (IsInstalled) return true;
+
+        try
+        {
+            _onLeftClick = onLeftClick;
+            _menuProvider = menuProvider;
+            _onMenuItem = onMenuItem;
+
+            var statusBar = MsgSend(Cls("NSStatusBar"), Sel("systemStatusBar"));
+            if (statusBar == IntPtr.Zero) return false;
+
+            var item = MsgSend(statusBar, Sel("statusItemWithLength:"), NSVariableStatusItemLength);
+            if (item == IntPtr.Zero) return false;
+            CFRetain(item);
+            _statusItem = item;
+
+            _button = MsgSend(item, Sel("button"));
+            if (_button == IntPtr.Zero) { Uninstall(); return false; }
+
+            SetButtonImage(iconPng, MsgSendDouble(statusBar, Sel("thickness")));
+
+            _target = CreateTarget();
+            if (_target == IntPtr.Zero) { Uninstall(); return false; }
+
+            MsgSend(_button, Sel("setTarget:"), _target);
+            MsgSend(_button, Sel("setAction:"), Sel("statusItemClicked:"));
+            MsgSend(_button, Sel("sendActionOn:"), NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp);
+
+            Logger.Information("Native macOS status item installed");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "Failed to install native macOS status item; falling back to Avalonia tray");
+            Uninstall();
+            return false;
+        }
+    }
+
+    public static void Uninstall()
+    {
+        try
+        {
+            if (_statusItem != IntPtr.Zero)
+            {
+                var statusBar = MsgSend(Cls("NSStatusBar"), Sel("systemStatusBar"));
+                if (statusBar != IntPtr.Zero)
+                    MsgSend(statusBar, Sel("removeStatusItem:"), _statusItem);
+                CFRelease(_statusItem);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Debug(ex, "Error removing native macOS status item");
+        }
+
+        _statusItem = IntPtr.Zero;
+        _button = IntPtr.Zero;
+        _target = IntPtr.Zero;
+    }
+
+    private static IntPtr Alloc(IntPtr cls) => MsgSend(cls, Sel("alloc"));
+
+    private static void SetButtonImage(byte[] png, double thickness)
+    {
+        if (png.Length == 0) return;
+
+        var size = thickness is >= 16 and <= 48 ? thickness - 3 : 18;
+
+        var handle = GCHandle.Alloc(png, GCHandleType.Pinned);
+        try
+        {
+            var nsData = MsgSend(Cls("NSData"), Sel("dataWithBytes:length:"),
+                handle.AddrOfPinnedObject(), (nuint)png.Length);
+            if (nsData == IntPtr.Zero) return;
+
+            var image = MsgSend(Alloc(Cls("NSImage")), Sel("initWithData:"), nsData);
+            if (image == IntPtr.Zero) return;
+
+            MsgSend(image, Sel("setSize:"), new CGSize { Width = size, Height = size });
+            // macOS: a template image follows the light or dark menu bar.
+            MsgSend(image, Sel("setTemplate:"), true);
+            MsgSend(_button, Sel("setImage:"), image);
+        }
+        finally
+        {
+            handle.Free();
+        }
+    }
+
+    private static IntPtr CreateTarget()
+    {
+        var cls = Cls("BNStatusItemTarget");
+        if (cls == IntPtr.Zero)
+        {
+            cls = objc_allocateClassPair(Cls("NSObject"), "BNStatusItemTarget", UIntPtr.Zero);
+            if (cls == IntPtr.Zero) return IntPtr.Zero;
+
+            // macOS: "v@:@" means a void method that takes self, _cmd and sender.
+            class_addMethod(cls, Sel("statusItemClicked:"), Marshal.GetFunctionPointerForDelegate(ClickImpl), "v@:@");
+            class_addMethod(cls, Sel("menuItemClicked:"), Marshal.GetFunctionPointerForDelegate(MenuImpl), "v@:@");
+            objc_registerClassPair(cls);
+        }
+
+        var target = MsgSend(Alloc(cls), Sel("init"));
+        if (target != IntPtr.Zero) CFRetain(target);
+        return target;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void ClickHandler(IntPtr self, IntPtr cmd, IntPtr sender);
+
+    private static void OnStatusItemClicked(IntPtr self, IntPtr cmd, IntPtr sender)
+    {
+        try
+        {
+            var evt = MsgSend(MsgSend(Cls("NSApplication"), Sel("sharedApplication")), Sel("currentEvent"));
+            if (evt == IntPtr.Zero)
+            {
+                Dispatcher.UIThread.Post(() => _onLeftClick?.Invoke());
+                return;
+            }
+
+            var type = (long)MsgSendNInt(evt, Sel("type"));
+            var controlHeld = ((ulong)MsgSendNInt(evt, Sel("modifierFlags")) & NSEventModifierFlagControl) != 0;
+
+            if (type == NSEventTypeRightMouseUp || (type == NSEventTypeLeftMouseUp && controlHeld))
+                ShowMenu(evt);
+            else
+                Dispatcher.UIThread.Post(() => _onLeftClick?.Invoke());
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "Native status item click handler failed");
+        }
+    }
+
+    private static void OnMenuItemClicked(IntPtr self, IntPtr cmd, IntPtr sender)
+    {
+        try
+        {
+            var tag = (int)MsgSendNInt(sender, Sel("tag"));
+            Dispatcher.UIThread.Post(() => _onMenuItem?.Invoke(tag));
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "Native menu item handler failed");
+        }
+    }
+
+    private static void ShowMenu(IntPtr evt)
+    {
+        var items = _menuProvider?.Invoke();
+        if (items is not { Count: > 0 }) return;
+
+        var menu = BuildMenu(items);
+        if (menu == IntPtr.Zero) return;
+
+        // macOS: setting statusItem.menu would take over the left click, so pop the menu up instead.
+        MsgSend(Cls("NSMenu"), Sel("popUpContextMenu:withEvent:forView:"), menu, evt, _button);
+    }
+
+    private static IntPtr BuildMenu(IReadOnlyList<MacMenuItem> items)
+    {
+        var menu = MsgSend(Alloc(Cls("NSMenu")), Sel("init"));
+        if (menu == IntPtr.Zero) return IntPtr.Zero;
+
+        MsgSend(menu, Sel("setAutoenablesItems:"), false);
+
+        foreach (var entry in items)
+        {
+            if (entry.IsSeparator)
+            {
+                MsgSend(menu, Sel("addItem:"), MsgSend(Cls("NSMenuItem"), Sel("separatorItem")));
+                continue;
+            }
+
+            var title = CFString(entry.Title);
+            var empty = CFString(string.Empty);
+            try
+            {
+                var action = entry.Submenu != null ? IntPtr.Zero : Sel("menuItemClicked:");
+                var mi = MsgSend(Alloc(Cls("NSMenuItem")),
+                    Sel("initWithTitle:action:keyEquivalent:"), title, action, empty);
+
+                if (entry.Submenu != null)
+                {
+                    var sub = BuildMenu(entry.Submenu);
+                    if (sub != IntPtr.Zero) MsgSend(mi, Sel("setSubmenu:"), sub);
+                }
+                else
+                {
+                    MsgSend(mi, Sel("setTarget:"), _target);
+                    MsgSend(mi, Sel("setTag:"), (IntPtr)entry.Tag);
+                }
+
+                MsgSend(menu, Sel("addItem:"), mi);
+            }
+            finally
+            {
+                CFRelease(title);
+                CFRelease(empty);
+            }
+        }
+
+        return menu;
+    }
+
+    // macOS: objc_msgSend must be declared once for each signature it is called with.
+
+    [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_getClass")]
+    private static extern IntPtr Cls(string name);
+
+    [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "sel_registerName")]
+    private static extern IntPtr Sel(string name);
+
+    [DllImport("/usr/lib/libobjc.dylib")]
+    private static extern IntPtr objc_allocateClassPair(IntPtr superclass, string name, UIntPtr extraBytes);
+
+    [DllImport("/usr/lib/libobjc.dylib")]
+    private static extern void objc_registerClassPair(IntPtr cls);
+
+    [DllImport("/usr/lib/libobjc.dylib")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool class_addMethod(IntPtr cls, IntPtr sel, IntPtr imp, string types);
+
+    [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
+    private static extern IntPtr MsgSend(IntPtr receiver, IntPtr sel);
+
+    [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
+    private static extern IntPtr MsgSend(IntPtr receiver, IntPtr sel, IntPtr a);
+
+    [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
+    private static extern IntPtr MsgSend(IntPtr receiver, IntPtr sel, IntPtr a, IntPtr b, IntPtr c);
+
+    [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
+    private static extern IntPtr MsgSend(IntPtr receiver, IntPtr sel, IntPtr bytes, nuint length);
+
+    [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
+    private static extern IntPtr MsgSend(IntPtr receiver, IntPtr sel, double arg);
+
+    [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
+    private static extern IntPtr MsgSend(IntPtr receiver, IntPtr sel, ulong arg);
+
+    [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
+    private static extern IntPtr MsgSend(IntPtr receiver, IntPtr sel, [MarshalAs(UnmanagedType.I1)] bool arg);
+
+    [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
+    private static extern IntPtr MsgSend(IntPtr receiver, IntPtr sel, CGSize arg);
+
+    [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
+    private static extern nint MsgSendNInt(IntPtr receiver, IntPtr sel);
+
+    [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
+    private static extern double MsgSendDouble(IntPtr receiver, IntPtr sel);
+
+    private const uint Utf8Encoding = 0x08000100;
+
+    [DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
+    private static extern IntPtr CFStringCreateWithCString(IntPtr allocator, string cStr, uint encoding);
+
+    [DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
+    private static extern IntPtr CFRetain(IntPtr cf);
+
+    [DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
+    private static extern void CFRelease(IntPtr cf);
+
+    private static IntPtr CFString(string s) => CFStringCreateWithCString(IntPtr.Zero, s, Utf8Encoding);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CGSize
+    {
+        public double Width;
+        public double Height;
+    }
+}

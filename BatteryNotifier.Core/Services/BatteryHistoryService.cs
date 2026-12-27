@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Models;
 using BatteryNotifier.Core.Store;
@@ -7,14 +8,10 @@ using Serilog;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Records battery charge history (24h sparkline) and wear history (13-month trend).
-/// Persists to JSON files in the app data directory.
-/// </summary>
 public sealed class BatteryHistoryService : IDisposable
 {
-    private static readonly Lazy<BatteryHistoryService> _instance = new(() => new BatteryHistoryService());
-    public static BatteryHistoryService Instance => _instance.Value;
+    private static readonly Lazy<BatteryHistoryService> LazyInstance = new(() => new BatteryHistoryService());
+    public static BatteryHistoryService Instance => LazyInstance.Value;
 
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("BatteryHistoryService");
 
@@ -32,14 +29,12 @@ public sealed class BatteryHistoryService : IDisposable
     private bool _initialWearRecorded;
     private CancellationTokenSource? _cts;
 
-    // Throttle intervals
     private static readonly TimeSpan ChargeRecordInterval = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan ChargeFlushInterval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan WearRecordInterval = TimeSpan.FromHours(1);
 
-    // Pruning limits
     private static readonly TimeSpan ChargeRetention = TimeSpan.FromHours(25);
-    private static readonly TimeSpan WearRetention = TimeSpan.FromDays(395); // ~13 months
+    private static readonly TimeSpan WearRetention = TimeSpan.FromDays(395);
 
     public event Action? ChargeHistoryUpdated;
     public event Action? WearHistoryUpdated;
@@ -51,8 +46,6 @@ public sealed class BatteryHistoryService : IDisposable
     {
         LoadFromDisk();
 
-        // Record an initial reading immediately so the sparkline has data from startup.
-        // Flush to disk so it persists even if the app is closed quickly.
         RecordChargeReading();
         FlushChargeToDisk();
 
@@ -61,15 +54,13 @@ public sealed class BatteryHistoryService : IDisposable
             BatteryMonitorService.Instance.BatteryStatusChanged += OnBatteryStatusChanged;
             BatteryMonitorService.Instance.PowerLineStatusChanged += OnPowerLineStatusChanged;
         }
-        catch
+        catch (Exception ex)
         {
-            // Battery monitoring not available on this platform
+            Logger.Warning(ex, "Battery monitoring unavailable — no history is recorded");
         }
 
         BatteryHealthService.Instance.HealthUpdated += OnHealthUpdated;
 
-        // Periodic recording every 1 minute — ensures data flows even when
-        // BatteryStatusChanged doesn't fire (level unchanged between polls)
         _cts = new CancellationTokenSource();
         _ = RunPeriodicRecordingAsync(_cts.Token);
     }
@@ -83,14 +74,13 @@ public sealed class BatteryHistoryService : IDisposable
         }
     }
 
-    private void OnBatteryStatusChanged(object? sender, BatteryStatusEventArgs e)
+    private void OnBatteryStatusChanged(object? sender, EventArgs e)
     {
         RecordChargeReading();
     }
 
-    private void OnPowerLineStatusChanged(object? sender, BatteryStatusEventArgs e)
+    private void OnPowerLineStatusChanged(object? sender, EventArgs e)
     {
-        // Force-record on charger plug/unplug regardless of throttle
         RecordChargeReading(bypassThrottle: true);
     }
 
@@ -125,7 +115,6 @@ public sealed class BatteryHistoryService : IDisposable
             PruneChargeHistory();
         }
 
-        // Flush to disk periodically, or eagerly when we have few entries
         bool shouldFlush;
         lock (_chargeLock)
         {
@@ -147,7 +136,6 @@ public sealed class BatteryHistoryService : IDisposable
 
         var now = DateTimeOffset.UtcNow;
 
-        // Always record the first health update per app launch, then throttle to 1h
         if (_initialWearRecorded && now - _lastWearRecording < WearRecordInterval)
             return;
         _initialWearRecorded = true;
@@ -196,9 +184,6 @@ public sealed class BatteryHistoryService : IDisposable
         }
     }
 
-    /// <summary>
-    /// Returns a human-readable summary of wear trend (e.g., "Lost 2.1% this month").
-    /// </summary>
     public string? GetWearSummary()
     {
         lock (_wearLock)
@@ -226,14 +211,11 @@ public sealed class BatteryHistoryService : IDisposable
         }
     }
 
-    // ── Persistence ─────────────────────────────────────────────
-
     private void LoadFromDisk()
     {
-        _chargeHistory = LoadFile<List<ChargeHistoryEntry>>(ChargeHistoryPath) ?? [];
-        _wearHistory = LoadFile<List<WearHistoryEntry>>(WearHistoryPath) ?? [];
+        _chargeHistory = LoadFile(ChargeHistoryPath, BatteryHistoryJsonContext.Default.ListChargeHistoryEntry) ?? [];
+        _wearHistory = LoadFile(WearHistoryPath, BatteryHistoryJsonContext.Default.ListWearHistoryEntry) ?? [];
 
-        // Set last-recording timestamps from loaded data to avoid duplicates
         if (_chargeHistory.Count > 0)
             _lastChargeRecording = DateTimeOffset.FromUnixTimeSeconds(_chargeHistory[^1].TimestampUnixSeconds);
         if (_wearHistory.Count > 0)
@@ -242,13 +224,13 @@ public sealed class BatteryHistoryService : IDisposable
         _lastChargeFlush = DateTimeOffset.UtcNow;
     }
 
-    private static T? LoadFile<T>(string path) where T : class
+    private static T? LoadFile<T>(string path, JsonTypeInfo<T> type) where T : class
     {
         try
         {
             if (!File.Exists(path)) return null;
             var json = File.ReadAllText(path);
-            return JsonSerializer.Deserialize<T>(json, BatteryHistoryJsonContext.Default.Options);
+            return JsonSerializer.Deserialize(json, type);
         }
         catch (Exception ex)
         {
@@ -264,7 +246,7 @@ public sealed class BatteryHistoryService : IDisposable
         {
             snapshot = [.. _chargeHistory];
         }
-        WriteFile(ChargeHistoryPath, snapshot);
+        WriteFile(ChargeHistoryPath, snapshot, BatteryHistoryJsonContext.Default.ListChargeHistoryEntry);
     }
 
     private void FlushWearToDisk()
@@ -274,10 +256,10 @@ public sealed class BatteryHistoryService : IDisposable
         {
             snapshot = [.. _wearHistory];
         }
-        WriteFile(WearHistoryPath, snapshot);
+        WriteFile(WearHistoryPath, snapshot, BatteryHistoryJsonContext.Default.ListWearHistoryEntry);
     }
 
-    private static void WriteFile<T>(string path, T data)
+    private static void WriteFile<T>(string path, T data, JsonTypeInfo<T> type)
     {
         try
         {
@@ -285,7 +267,7 @@ public sealed class BatteryHistoryService : IDisposable
             if (!Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
 
-            var json = JsonSerializer.Serialize(data, BatteryHistoryJsonContext.Default.Options);
+            var json = JsonSerializer.Serialize(data, type);
             var tmpPath = path + ".tmp";
             File.WriteAllText(tmpPath, json);
             File.Move(tmpPath, path, overwrite: true);
@@ -294,15 +276,6 @@ public sealed class BatteryHistoryService : IDisposable
         {
             Logger.Warning(ex, "Failed to write history to {Path}", path);
         }
-    }
-
-    /// <summary>
-    /// Forces an immediate flush of charge history to disk.
-    /// Called on app shutdown to avoid losing the last ~5min of data.
-    /// </summary>
-    public void Flush()
-    {
-        FlushChargeToDisk();
     }
 
     public void Dispose()
@@ -319,7 +292,10 @@ public sealed class BatteryHistoryService : IDisposable
             BatteryMonitorService.Instance.BatteryStatusChanged -= OnBatteryStatusChanged;
             BatteryMonitorService.Instance.PowerLineStatusChanged -= OnPowerLineStatusChanged;
         }
-        catch { /* not available */ }
+        catch (Exception ex)
+        {
+            Logger.Debug(ex, "Battery monitoring was unavailable");
+        }
 
         BatteryHealthService.Instance.HealthUpdated -= OnHealthUpdated;
         FlushChargeToDisk();

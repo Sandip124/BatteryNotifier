@@ -2,16 +2,14 @@ namespace BatteryNotifier.Core.Store;
 
 public sealed class BatteryManagerStore
 {
-    private static readonly Lazy<BatteryManagerStore> _instance = new(() => new BatteryManagerStore());
-    public static BatteryManagerStore Instance => _instance.Value;
+    private static readonly Lazy<BatteryManagerStore> LazyInstance = new(() => new BatteryManagerStore());
+    public static BatteryManagerStore Instance => LazyInstance.Value;
 
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     private BatteryManagerStore() { }
 
-    // Volatile fields ensure reads from the UI thread see the latest writes from the timer thread.
-    // double uses Interlocked because volatile is not valid for 64-bit types on 32-bit platforms.
-    private volatile BatteryState _batteryState;
+    // .NET: volatile is not allowed on double, so that field uses Interlocked.
     private volatile int _batteryLifeRemaining;
     private double _batteryLifePercent;
     private volatile bool _isCharging;
@@ -19,7 +17,6 @@ public sealed class BatteryManagerStore
     private volatile bool _hasNoBattery;
     private volatile bool _isUnknown;
 
-    public BatteryState BatteryState => _batteryState;
     public int BatteryLifeRemaining => _batteryLifeRemaining;
     public TimeSpan BatteryLifeRemainingInSeconds => TimeSpan.FromSeconds(_batteryLifeRemaining);
     public double BatteryLifePercent => Interlocked.CompareExchange(ref _batteryLifePercent, 0, 0);
@@ -28,18 +25,6 @@ public sealed class BatteryManagerStore
     public bool IsPluggedIn => _isPluggedIn;
     public bool HasNoBattery => _hasNoBattery;
     public bool IsUnknown => _isUnknown;
-
-    public void SetBatteryState(int powerPercent)
-    {
-        _batteryState = powerPercent switch
-        {
-            >= 96 => BatteryState.Full,
-            >= 60 and <= 95 => BatteryState.Adequate,
-            >= 40 and <= 59 => BatteryState.Sufficient,
-            > 14 => BatteryState.Low,
-            _ => BatteryState.Critical
-        };
-    }
 
     public void SetChargingState(bool isCharging, bool isPluggedIn)
     {
@@ -58,14 +43,4 @@ public sealed class BatteryManagerStore
     {
         Interlocked.Exchange(ref _batteryLifePercent, currentStatusBatteryLifePercent);
     }
-}
-
-
-public enum BatteryState
-{
-    Full,
-    Adequate,
-    Sufficient,
-    Low,
-    Critical,
 }

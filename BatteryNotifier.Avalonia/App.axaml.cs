@@ -1,15 +1,18 @@
+using BatteryNotifier.Core.Utils;
 using System;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using BatteryNotifier.Avalonia.Services;
 using BatteryNotifier.Avalonia.ViewModels;
 using BatteryNotifier.Avalonia.Views;
-using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Services;
+using Serilog;
 
 namespace BatteryNotifier.Avalonia;
 
@@ -24,7 +27,6 @@ public class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        // Register bundled sounds resolver so Core can resolve "bundled:" prefixed paths
         Core.Managers.BuiltInSounds.ExternalResolver = settingsValue =>
             BundledSounds.IsBundled(settingsValue) ? BundledSounds.Resolve(settingsValue) : null;
 
@@ -32,7 +34,6 @@ public class App : Application
         {
             var settings = AppSettings.Instance;
 
-            // Apply theme from saved settings
             RequestedThemeVariant = settings.ThemeMode switch
             {
                 ThemeMode.Light => ThemeVariant.Light,
@@ -40,84 +41,80 @@ public class App : Application
                 _ => ThemeVariant.Default
             };
 
-            // Set shutdown mode to explicit — app stays alive when window is hidden
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-            var mainWindow = new MainWindow
-            {
-                DataContext = new MainWindowViewModel(),
-            };
+            StartupManager.SetStartup(settings.LaunchAtStartup);
 
-            // Load a platform-appropriate icon size for the window title bar.
-            try
+            if (OperatingSystem.IsLinux())
             {
-                using var iconStream = AssetLoader.Open(
-                    AssetUris.Logo48);
-                mainWindow.Icon = new WindowIcon(iconStream);
+                // Linux: GNOME shows no tray icons by default, so the window starts in the dock.
+                var mainWindow = MainWindowOf(desktop);
+                mainWindow.ShowInTaskbar = true;
+                if (settings.StartMinimized)
+                    mainWindow.WindowState = WindowState.Minimized;
+                StartInTray(mainWindow);
             }
-            catch
+            else
             {
-                // Falls back to the .ico set in XAML
+                Dispatcher.UIThread.Post(() => StartInTray(null));
             }
-
-            // On macOS, Window.Icon only sets the title bar icon.
-            // The Dock icon requires NSApplication.shared.applicationIconImage.
-            if (OperatingSystem.IsMacOS())
-            {
-                    using var dockIconStream = AssetLoader.Open(
-                        AssetUris.Logo128);
-                    using var ms = new System.IO.MemoryStream();
-                    dockIconStream.CopyTo(ms);
-                    MacOSDockIconHelper.SetDockIcon(ms.ToArray());
-            }
-
-            desktop.MainWindow = mainWindow;
-
-            // Startup registration is handled in SettingsViewModel when the user toggles it.
-            // Do NOT call SetStartup(true) here — it re-registers on every launch,
-            // and on macOS the launchctl load would spawn a duplicate instance.
-
-            // Check for crash from previous session
-            CheckForPreviousCrash();
-
-            // Initialize tray icon
-            _trayIconService = new TrayIconService();
-            _trayIconService.Initialize();
-
-            // App always starts hidden in tray — user opens via tray icon "Show Window".
-            desktop.MainWindow.ShowInTaskbar = false;
-            desktop.MainWindow.Hide();
-            MacOSDockIconHelper.HideDockIcon();
-
-            // Start in efficiency mode since window is hidden
-            EfficiencyModeService.Instance.EnableEfficiency();
-
-            // Hide to tray on window close (not actually close).
-            // Skip if a child dialog (About, Sound Picker) is open — closing the dialog
-            // can propagate a Closing event to the owner on Windows, which would
-            // unexpectedly hide the main window while the user is still in Settings.
-            desktop.MainWindow.Closing += (_, args) =>
-            {
-                args.Cancel = true;
-
-                if (desktop.MainWindow.OwnedWindows.Count > 0)
-                    return;
-
-                desktop.MainWindow.Hide();
-                MacOSDockIconHelper.HideDockIcon();
-                EfficiencyModeService.Instance.EnableEfficiency();
-            };
 
             desktop.Exit += (_, _) =>
             {
                 (desktop.MainWindow?.DataContext as IDisposable)?.Dispose();
                 _trayIconService?.Dispose();
-                EfficiencyModeService.Instance.Dispose();
                 settings.Save();
             };
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    internal static MainWindow MainWindowOf(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        if (desktop.MainWindow is MainWindow existing) return existing;
+
+        var mainWindow = new MainWindow { DataContext = new MainWindowViewModel() };
+        LoadIcon(mainWindow);
+        mainWindow.Closing += (_, args) =>
+        {
+            args.Cancel = true;
+
+            if (mainWindow.OwnedWindows.Count == 0)
+                mainWindow.HideToTray();
+        };
+
+        desktop.MainWindow = mainWindow;
+        return mainWindow;
+    }
+
+    private static void LoadIcon(MainWindow mainWindow)
+    {
+        try
+        {
+            using var iconStream = AssetLoader.Open(AssetUris.Logo48);
+            mainWindow.Icon = new WindowIcon(iconStream);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Could not load the window icon");
+        }
+    }
+
+    private void StartInTray(MainWindow? mainWindow)
+    {
+        CheckForPreviousCrash();
+
+        _ = BatteryHistoryService.Instance;
+        BatteryHealthService.Instance.Start();
+
+        _trayIconService = new TrayIconService();
+        _trayIconService.Initialize();
+        EfficiencyModeService.SetWindowVisible(false);
+
+        // Avalonia: Screens can only be read on the UI thread.
+        var displays = DiagnosticsCommand.DisplaysFrom(mainWindow);
+        _ = Task.Run(() => Core.Diagnostics.SystemDiagnostics.WriteReport(displays));
     }
 
     private static void CheckForPreviousCrash()
@@ -127,8 +124,6 @@ public class App : Application
 
         try
         {
-            // Show as independent window — main window is hidden at startup
-            // so it can't be used as a modal owner.
             var dialog = new Window
             {
                 Title = $"{Core.Constants.AppName} — Crash Detected",
@@ -144,11 +139,11 @@ public class App : Application
         }
         catch (Exception ex)
         {
-            BatteryNotifierAppLogger.Error(ex, "Failed to show crash dialog");
+            Log.Error(ex, "Failed to show crash dialog");
         }
     }
 
-    private static object BuildCrashDialogContent(string crashDetails)
+    private static StackPanel BuildCrashDialogContent(string crashDetails)
     {
         var panel = new StackPanel { Margin = new Thickness(20), Spacing = 12 };
 
@@ -178,7 +173,6 @@ public class App : Application
             Margin = new Thickness(0, 8, 0, 0)
         };
 
-        // Close helper — TopLevel.GetTopLevel works where VisualRoot is protected
         static void CloseParentWindow(Button? btn)
         {
             if (btn != null && TopLevel.GetTopLevel(btn) is Window w) w.Close();
@@ -193,24 +187,7 @@ public class App : Application
             var report = CrashReporter.BuildCrashReport(crashDetails);
             var path = CrashReporter.SaveReportToFile(report);
             if (!string.IsNullOrEmpty(path))
-            {
-                    var dir = System.IO.Path.GetDirectoryName(path)!;
-                    if (OperatingSystem.IsMacOS())
-                    {
-                        using var p = System.Diagnostics.Process.Start(
-                            new System.Diagnostics.ProcessStartInfo(Core.Constants.ResolveCommand("open")) { ArgumentList = { "-R", path } });
-                    }
-                    else if (OperatingSystem.IsWindows())
-                    {
-                        using var p = System.Diagnostics.Process.Start(
-                            new System.Diagnostics.ProcessStartInfo(Core.Constants.ResolveCommand("explorer")) { ArgumentList = { "/select,", path } });
-                    }
-                    else
-                    {
-                        using var p = System.Diagnostics.Process.Start(
-                            new System.Diagnostics.ProcessStartInfo(Core.Constants.ResolveCommand("xdg-open")) { ArgumentList = { dir } });
-                    }
-            }
+                ProcessRunner.ShowInFileManager(path);
             CloseParentWindow(s as Button);
         };
 

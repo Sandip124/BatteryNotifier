@@ -1,27 +1,34 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using BatteryNotifier.Core.Logger;
+using BatteryNotifier.Core.Utils;
 using Serilog;
 #if WINDOWS
 using NAudio.Wave;
+using NLayer.NAudioSupport;
 #endif
 
 namespace BatteryNotifier.Core.Managers
 {
-    /// <summary>
-    /// Cross-platform audio playback.
-    /// - macOS: afplay subprocess (ArgumentList for injection safety)
-    /// - Non-Windows: SoundFlow (MiniAudio backend)
-    /// - Windows: SoundFlow (MiniAudio backend)
-    /// </summary>
     public class SoundManager : IDisposable
     {
         private const int DefaultPlayDurationMs = 30000;
 
+#if WINDOWS
+        public const bool WindowsAudioCompiled = true;
+#else
+        public const bool WindowsAudioCompiled = false;
+#endif
+
         private readonly ILogger _logger;
         private readonly Lock _playLock = new();
-        private CancellationTokenSource? _cancellationTokenSource;
+        [SuppressMessage("Usage", "CA2213", Justification = "A sound that is still stopping releases it after Dispose.")]
+        private readonly SemaphoreSlim _onePlayer = new(1, 1);
+        [SuppressMessage("Usage", "CA2213", Justification = "PlayAfterCurrentStopsAsync creates and disposes it.")]
+        private CancellationTokenSource? _current;
+        [SuppressMessage("Usage", "CA2213", Justification = "RunSubprocessOnce creates and disposes it.")]
         private Process? _currentProcess;
-        private bool _isPlaying;
         private volatile bool _disposed;
 
         public SoundManager()
@@ -30,34 +37,34 @@ namespace BatteryNotifier.Core.Managers
         }
 
         public async Task PlaySoundAsync(string? source, bool loop = false,
-            int durationMs = DefaultPlayDurationMs)
+            int durationMs = DefaultPlayDurationMs, int volumePercent = 100, Action? onStarted = null,
+            CancellationToken cancellation = default)
         {
-            if (_disposed) throw new ObjectDisposedException(nameof(SoundManager));
+            ObjectDisposedException.ThrowIf(_disposed, this);
 
-            var resolvedPath = ResolveSoundPath(source);
-            if (resolvedPath == null) return;
-
-            if (!ValidateSoundFile(resolvedPath)) return;
-
-            CancellationToken token;
-            lock (_playLock)
+            var startedFired = 0;
+            void FireStarted()
             {
-                if (_isPlaying) return;
-                _isPlaying = true;
-
-                _cancellationTokenSource?.CancelAsync();
-                _cancellationTokenSource?.Dispose();
-                _cancellationTokenSource = new CancellationTokenSource();
-                token = _cancellationTokenSource.Token;
+                if (Interlocked.Exchange(ref startedFired, 1) == 0)
+                    onStarted?.Invoke();
             }
 
             try
             {
-                await Task.Run(() => PlaySound(resolvedPath, loop, durationMs, token), token).ConfigureAwait(false);
+                if (volumePercent <= 0) return;
+                volumePercent = Math.Min(volumePercent, 100);
+
+                var resolvedPath = ResolveSoundPath(source);
+                if (resolvedPath == null) return;
+
+                if (!ValidateSoundFile(resolvedPath)) return;
+
+                await PlayAfterCurrentStopsAsync(
+                    token => PlaySound(new Playback(resolvedPath, loop, durationMs, volumePercent, FireStarted), token), cancellation).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException ex)
             {
-                // Cancelled — expected
+                _logger.Verbose(ex, "Sound stopped before it ended.");
             }
             catch (Exception ex)
             {
@@ -65,56 +72,65 @@ namespace BatteryNotifier.Core.Managers
             }
             finally
             {
+                FireStarted();
+            }
+        }
+
+        private async Task PlayAfterCurrentStopsAsync(Action<CancellationToken> play, CancellationToken cancellation)
+        {
+            using var playback = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            lock (_playLock)
+            {
+                StopSound();
+                _current = playback;
+            }
+
+            try
+            {
+                await _onePlayer.WaitAsync(playback.Token).ConfigureAwait(false);
+                try { await Task.Run(() => play(playback.Token), playback.Token).ConfigureAwait(false); }
+                finally { _onePlayer.Release(); }
+            }
+            finally
+            {
                 lock (_playLock)
                 {
-                    _isPlaying = false;
+                    if (_current == playback) _current = null;
                 }
             }
         }
 
-        /// <summary>
-        /// Resolves a sound source (builtin:, bundled:, custom:, or absolute path) to a canonical file path.
-        /// </summary>
         private string? ResolveSoundPath(string? source)
         {
             var resolvedPath = BuiltInSounds.Resolve(source);
-            if (string.IsNullOrEmpty(resolvedPath) || !File.Exists(resolvedPath)) return null;
-
-            // Canonicalize path — on macOS /var is a symlink to /private/var,
-            // so GetTempPath() returns /var/... but GetFullPath() resolves to /private/var/...
-            try
+            if (string.IsNullOrEmpty(resolvedPath) || !File.Exists(resolvedPath))
             {
-                resolvedPath = Path.GetFullPath(resolvedPath);
-            }
-            catch
-            {
-                _logger.Warning("Failed to canonicalize sound file path: {Path}", resolvedPath);
+                _logger.Warning("Sound source did not resolve to an existing file: source={Source} resolved={Resolved}",
+                    source, resolvedPath);
                 return null;
             }
 
-            if (!Path.IsPathRooted(resolvedPath) || !File.Exists(resolvedPath))
+            // macOS: /var is a link to /private/var, so compare canonical paths.
+            if (!FileSafety.TryCanonicalize(resolvedPath, out var canonical) || !File.Exists(canonical))
             {
                 _logger.Warning("Rejected invalid sound file path: {Path}", resolvedPath);
                 return null;
             }
 
-            return resolvedPath;
+            return canonical;
         }
 
-        /// <summary>
-        /// Validates a resolved sound file: rejects symlinks and oversized files.
-        /// </summary>
         private bool ValidateSoundFile(string path)
         {
             var fileInfo = new FileInfo(path);
 
-            if (fileInfo.LinkTarget != null)
+            if (FileSafety.IsSymlink(fileInfo))
             {
                 _logger.Warning("Rejected symlink sound file path: {Path}", path);
                 return false;
             }
 
-            if (fileInfo.Length > 50 * 1024 * 1024)
+            if (FileSafety.ExceedsMaxSize(fileInfo))
             {
                 _logger.Warning("Rejected oversized sound file ({Size} bytes): {Path}", fileInfo.Length, path);
                 return false;
@@ -123,41 +139,51 @@ namespace BatteryNotifier.Core.Managers
             return true;
         }
 
-        private void PlaySound(string source, bool loop, int durationMs, CancellationToken token)
+        private sealed record Playback(string Source, bool Loop, int DurationMs, int VolumePercent, Action OnStarted);
+
+        private void PlaySound(Playback sound, CancellationToken token)
         {
+            _logger.Information(
+                "PlaySound: source={Source} loop={Loop} durMs={Dur} vol={Vol} os=[mac={Mac} win={Win} linux={Linux}] windowsAudioCompiled={WinAudio}",
+                sound.Source, sound.Loop, sound.DurationMs, sound.VolumePercent,
+                OperatingSystem.IsMacOS(), OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), WindowsAudioCompiled);
+
             if (OperatingSystem.IsMacOS())
-                PlayWithSubprocess("afplay", null, source, loop, durationMs, token);
+                PlayWithSubprocess("afplay", null, sound, token);
 #if WINDOWS
             else if (OperatingSystem.IsWindows())
-                PlayWithNAudio(source, loop, durationMs, token);
+                PlayWithNAudio(sound, token);
 #else
             else if (OperatingSystem.IsLinux())
-                PlayOnLinux(source, loop, durationMs, token);
+                PlayOnLinux(sound, token);
 #endif
             else
+            {
                 _logger.Warning("Unsupported platform for sound playback");
+                sound.OnStarted();
+            }
         }
 
-        // ── Subprocess playback (macOS + Linux) ──────────────────────
-
-        private void PlayWithSubprocess(string command, string[]? extraArgs, string source,
-            bool loop, int durationMs, CancellationToken token)
+        private void PlayWithSubprocess(string command, string[]? extraArgs, Playback sound, CancellationToken token)
         {
-            var deadline = DateTime.UtcNow.AddMilliseconds(durationMs);
+            var deadline = DateTime.UtcNow.AddMilliseconds(sound.DurationMs);
+            var firstAttempt = true;
 
             do
             {
                 token.ThrowIfCancellationRequested();
 
-                if (!RunSubprocessOnce(command, extraArgs, source, deadline, token))
-                    return; // Process failed — don't retry
+                var startedSignal = firstAttempt ? sound.OnStarted : null;
+                firstAttempt = false;
 
-            } while (loop && !token.IsCancellationRequested && DateTime.UtcNow < deadline);
+                if (!RunSubprocessOnce(command, extraArgs, sound.Source, sound.VolumePercent, deadline, token, startedSignal))
+                    return;
+
+            } while (sound.Loop && !token.IsCancellationRequested && DateTime.UtcNow < deadline);
         }
 
-        /// <summary>Runs one playback subprocess. Returns true if it completed normally.</summary>
         private bool RunSubprocessOnce(string command, string[]? extraArgs, string source,
-            DateTime deadline, CancellationToken token)
+            int volumePercent, DateTime deadline, CancellationToken token, Action? onStarted)
         {
             var psi = new ProcessStartInfo
             {
@@ -173,6 +199,7 @@ namespace BatteryNotifier.Core.Managers
                 foreach (var arg in extraArgs)
                     psi.ArgumentList.Add(arg);
             }
+            AddVolumeArgs(psi, command, volumePercent);
             psi.ArgumentList.Add(source);
 
             using var process = new Process { StartInfo = psi };
@@ -181,6 +208,7 @@ namespace BatteryNotifier.Core.Managers
             try
             {
                 process.Start();
+                onStarted?.Invoke();
                 return WaitForProcessOrCancel(process, deadline, token);
             }
             catch (OperationCanceledException) { throw; }
@@ -195,7 +223,7 @@ namespace BatteryNotifier.Core.Managers
             }
         }
 
-        private static bool WaitForProcessOrCancel(Process process, DateTime deadline, CancellationToken token)
+        private bool WaitForProcessOrCancel(Process process, DateTime deadline, CancellationToken token)
         {
             while (!process.WaitForExit(200))
             {
@@ -205,51 +233,89 @@ namespace BatteryNotifier.Core.Managers
                     return false;
                 }
             }
-            return true;
+            return process.ExitCode == 0;
+        }
+
+        private static void AddVolumeArgs(ProcessStartInfo psi, string command, int volumePercent)
+        {
+            if (volumePercent >= 100) return;
+
+            var linear = volumePercent / 100.0;
+            var inv = CultureInfo.InvariantCulture;
+
+            switch (command)
+            {
+                case "afplay":
+                    psi.ArgumentList.Add("-v");
+                    psi.ArgumentList.Add(linear.ToString("0.###", inv));
+                    break;
+                // Linux: paplay takes 0 to 65536.
+                case "paplay":
+                    psi.ArgumentList.Add($"--volume={(int)Math.Round(linear * 65536)}");
+                    break;
+                // Linux: pw-play takes a factor where 1.0 is unchanged.
+                case "pw-play":
+                    psi.ArgumentList.Add($"--volume={linear.ToString("0.###", inv)}");
+                    break;
+                case "mpv":
+                    psi.ArgumentList.Add($"--volume={volumePercent.ToString(inv)}");
+                    break;
+                case "ffplay":
+                    psi.ArgumentList.Add("-volume");
+                    psi.ArgumentList.Add(volumePercent.ToString(inv));
+                    break;
+            }
         }
 
 #if WINDOWS
-        // ── Windows: NAudio (WaveOutEvent + AudioFileReader) ──────────
 
+        [SuppressMessage("Usage", "CA2213", Justification = "PlayWithNAudio creates and disposes it.")]
         private WaveOutEvent? _naudioDevice;
-        private AudioFileReader? _naudioReader;
 
-        private void PlayWithNAudio(string source, bool loop, int durationMs, CancellationToken token)
+        private void PlayWithNAudio(Playback sound, CancellationToken token)
         {
-            using var reader = new AudioFileReader(source);
-            using var device = new WaveOutEvent();
+            using var reader = CreateReaderStream(sound.Source);
+            using var device = new WaveOutEvent { Volume = sound.VolumePercent / 100f };
             using var playbackDone = new ManualResetEventSlim(false);
 
-            WaveStream inputStream = loop ? new LoopStream(reader) : reader;
+            using var looped = sound.Loop ? new LoopStream(reader) : null;
 
-            device.Init(inputStream);
+            device.Init(looped ?? reader);
             device.PlaybackStopped += (_, _) =>
             {
-                try { playbackDone.Set(); } catch (ObjectDisposedException) { }
+                try { playbackDone.Set(); }
+                catch (ObjectDisposedException ex) { _logger.Verbose(ex, "Playback stopped after it was released."); }
             };
 
             _naudioDevice = device;
-            _naudioReader = reader;
             device.Play();
+            sound.OnStarted();
 
             try
             {
-                playbackDone.Wait(durationMs, token);
+                playbackDone.Wait(sound.DurationMs, token);
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException ex) { _logger.Verbose(ex, "Sound stopped before it ended."); }
             finally
             {
                 device.Stop();
                 _naudioDevice = null;
-                _naudioReader = null;
-                if (loop) inputStream.Dispose();
             }
         }
 
-        /// <summary>
-        /// WaveStream wrapper that loops back to the start when the source ends.
-        /// Standard NAudio pattern from Mark Heath (NAudio author).
-        /// </summary>
+        // NAudio: the default MP3 reader needs Media Foundation, which throws TypeLoadException in a
+        // self-contained publish.
+        private static WaveStream CreateReaderStream(string source)
+        {
+            if (source.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase))
+            {
+                var builder = new Mp3FileReaderBase.FrameDecompressorBuilder(wf => new Mp3FrameDecompressor(wf));
+                return new Mp3FileReaderBase(source, builder);
+            }
+
+            return new AudioFileReader(source);
+        }
+
         private sealed class LoopStream : WaveStream
         {
             private readonly WaveStream _source;
@@ -271,8 +337,8 @@ namespace BatteryNotifier.Core.Managers
                     int read = _source.Read(buffer, offset + totalRead, count - totalRead);
                     if (read == 0)
                     {
-                        if (_source.Position == 0) break; // empty stream
-                        _source.Position = 0; // loop
+                        if (_source.Position == 0) break;
+                        _source.Position = 0;
                     }
                     totalRead += read;
                 }
@@ -280,20 +346,24 @@ namespace BatteryNotifier.Core.Managers
             }
         }
 #else
-        // ── Linux: try SoundFlow, fall back to subprocess ──────────────────────────
 
-        private void PlayOnLinux(string source, bool loop, int durationMs, CancellationToken token)
+        private void PlayOnLinux(Playback sound, CancellationToken token)
         {
-            var (command, extraArgs) = FindLinuxAudioCommand(source);
+            var (command, extraArgs) = FindLinuxAudioCommand(sound.Source);
             if (command != null)
-                PlayWithSubprocess(command, extraArgs, source, loop, durationMs, token);
+            {
+                _logger.Information("Linux audio player: {Command} {Args} for {Source}", command, extraArgs, sound.Source);
+                PlayWithSubprocess(command, extraArgs, sound, token);
+            }
             else
+            {
                 _logger.Warning("No audio playback command found on Linux (tried paplay, pw-play, aplay, mpv, ffplay)");
+                sound.OnStarted();
+            }
         }
 
-        // Cached available commands — detected once, reused for all playback
-        private static (string cmd, string[]? args)? _linuxWavPlayer;
-        private static (string cmd, string[]? args)? _linuxCompressedPlayer;
+        private static (string? cmd, string[]? args)? _linuxWavPlayer;
+        private static (string? cmd, string[]? args)? _linuxCompressedPlayer;
         private static bool _linuxAudioScanned;
 
         private static (string? command, string[]? extraArgs) FindLinuxAudioCommand(string source)
@@ -335,13 +405,11 @@ namespace BatteryNotifier.Core.Managers
 
 #endif
 
-        // ── Stop / Dispose ──────────────────────────────────────────
-
         public void StopSound()
         {
             try
             {
-                _cancellationTokenSource?.Cancel();
+                lock (_playLock) _current?.Cancel();
                 KillProcess(_currentProcess);
 #if WINDOWS
                 _naudioDevice?.Stop();
@@ -353,7 +421,7 @@ namespace BatteryNotifier.Core.Managers
             }
         }
 
-        private static void KillProcess(Process? process)
+        private void KillProcess(Process? process)
         {
             if (process == null) return;
             try
@@ -361,7 +429,7 @@ namespace BatteryNotifier.Core.Managers
                 if (!process.HasExited)
                     process.Kill();
             }
-            catch { /* best effort */ }
+            catch (Exception ex) { _logger.Debug(ex, "The sound player had already ended."); }
         }
 
         public void Dispose()
@@ -376,25 +444,6 @@ namespace BatteryNotifier.Core.Managers
             _disposed = true;
 
             StopSound();
-            lock (_playLock)
-            {
-                _cancellationTokenSource?.Cancel();
-                _cancellationTokenSource?.Dispose();
-                _cancellationTokenSource = null;
-            }
-
-            // Dispose process handle if still held
-            try { _currentProcess?.Dispose(); } catch { /* best effort */ }
-            _currentProcess = null;
-
-#if WINDOWS
-            // NAudio device and reader are normally disposed by PlayWithNAudio's using blocks,
-            // but if Dispose() is called while playback is active, they may still be held.
-            try { _naudioDevice?.Dispose(); } catch { /* best effort */ }
-            try { _naudioReader?.Dispose(); } catch { /* best effort */ }
-            _naudioDevice = null;
-            _naudioReader = null;
-#endif
         }
     }
 }

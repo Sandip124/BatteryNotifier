@@ -2,9 +2,7 @@
 
 ## Overview
 
-BatteryNotifier is published as self-contained executables for Windows and macOS. Releases are distributed via GitHub Releases with SHA-256 checksums and Velopack installers. An in-app update checker notifies users when new versions are available.
-
-> **Note:** Linux builds are currently disabled in CI. They can be re-enabled in `.github/workflows/build-and-release.yml`.
+BatteryNotifier is published as self-contained executables for Windows, macOS and Linux. Releases are distributed via GitHub Releases with SHA-256 checksums and Velopack installers. An in-app update checker notifies users when new versions are available.
 
 ---
 
@@ -36,13 +34,17 @@ dotnet publish BatteryNotifier.Avalonia/BatteryNotifier.Avalonia.csproj \
   -c Release -r linux-arm64
 ```
 
-The `.csproj` already sets `SelfContained=true`, `PublishSingleFile=true`, `EnableCompressionInSingleFile=true`, and `IncludeNativeLibrariesForSelfExtract=true` — no extra `-p:` flags needed for basic builds.
+The `.csproj` already sets `SelfContained=true`, `PublishSingleFile=true`, `EnableCompressionInSingleFile=true`, and `IncludeNativeLibrariesForSelfExtract=false` — no extra `-p:` flags needed for basic builds.
+
+macOS builds use Native AOT instead of a single-file JIT build: one native executable next to its `.dylib` files. They need the Xcode command line tools and can only be built on a Mac. `osx-x64` follows the same settings but is not built in CI.
+
+Publish Windows builds on Windows. From another OS, `BatteryNotifier.Core` compiles without its Windows code (WMI, NAudio) unless you add `-p:IsWindowsTarget=true`.
 
 Output: `BatteryNotifier.Avalonia/bin/Release/net10.0/<rid>/publish/`
 
-### Optional: Trimming
+### Trimming
 
-Add `-p:PublishTrimmed=true -p:TrimMode=partial` to reduce binary size. `partial` trims only assemblies that opt in, which is safer for Avalonia's reflection usage.
+The `.csproj` trims every assembly (`TrimMode=full`). CI overrides this with `-p:TrimMode=partial`, which trims only assemblies that opt in. Add the same flag to get the build that CI ships.
 
 ---
 
@@ -51,33 +53,29 @@ Add `-p:PublishTrimmed=true -p:TrimMode=partial` to reduce binary size. `partial
 The workflow at `.github/workflows/build-and-release.yml` handles everything:
 
 ### On every push/PR:
-1. Restores, builds, and tests on all active targets (win-x64, win-arm64, osx-arm64)
-2. Publishes self-contained single-file executables
-3. Uploads build artifacts
+1. Restores, builds, and tests on all active targets (win-x64, win-arm64, osx-arm64, linux-x64, linux-arm64), and checks the notification model
+2. Publishes self-contained builds as a folder of files (`PublishSingleFile=false`), native code on macOS
+3. Packs Velopack installers, and an AppImage on Linux
+4. Uploads build artifacts
 
 ### On version tags (`v*`):
 All of the above, plus:
-4. Signs Windows executable with signtool
-5. Signs + notarizes macOS binary with codesign/notarytool
-6. Generates SHA-256 checksums
-7. Creates a draft GitHub Release with all artifacts
+5. Signs the Windows `.exe` and `.dll` files with signtool
+6. Signs + notarizes the macOS `.app` with codesign/notarytool
+7. Generates SHA-256 checksums
+8. Creates a GitHub Release with all artifacts, not marked as latest
+9. Submits the Windows installers to winget and updates the Homebrew cask in `Sandip124/homebrew-tap`
 
 ### Triggering a release:
 
 ```bash
-# 1. Update version in these files:
-#    - BatteryNotifier.Core/Constants.cs (ApplicationVersion)
-#    - BatteryNotifier.Avalonia/BatteryNotifier.Avalonia.csproj (Version)
-#    - BatteryNotifier.Avalonia/Info.plist (CFBundleVersion + CFBundleShortVersionString)
-
-# 2. Commit and tag:
-git add -A
-git commit -m "release: v3.3.0"
-git tag v3.3.0
+./scripts/bump-version.sh patch --tag   # or minor, or major
 git push origin master --tags
 ```
 
-The workflow creates a **draft** release — review the release notes, then publish manually on GitHub.
+The script changes `<Version>` in the `.csproj`, which owns the version, and `Info.plist`, then commits and tags. `Constants.ApplicationVersion` reads the version from the assembly.
+
+The release is **public at once**, not a draft. Review the notes, then mark it as latest on GitHub: the app's own update check asks for the latest release.
 
 ---
 
@@ -161,9 +159,9 @@ gpg --verify BatteryNotifier-linux-x64.tar.gz.asc
 
 The app checks GitHub Releases API every 6 hours for new versions via `UpdateService`. When an update is found:
 
-1. A native toast notification appears: "Update Available"
+1. A message appears in the app window: "Update available"
 2. The user can click "Check for Updates..." in the tray menu
-3. The browser opens to the GitHub release page for manual download
+3. A copy installed with a Velopack installer downloads the update and restarts. Any other copy opens the GitHub release page in the browser
 
 **How it works:**
 - `UpdateService` compares `Constants.ApplicationVersion` against the `tag_name` of the latest GitHub release
@@ -171,20 +169,14 @@ The app checks GitHub Releases API every 6 hours for new versions via `UpdateSer
 - First check happens 2 minutes after startup (avoids slowing launch)
 - Rate-limited to the GitHub API's anonymous rate limit (60 req/hour)
 
-**Future enhancement:** Replace browser-based download with Velopack for fully automatic in-place updates. Add `Velopack` NuGet package and call `UpdateManager.CheckForUpdatesAsync()` / `DownloadUpdatesAsync()` / `ApplyUpdatesAndRestart()`.
-
 ---
 
 ## Tamper Protection & Integrity
 
 ### Build-time
-- **Single-file bundling**: All managed DLLs are embedded in one executable — harder to replace individual assemblies
 - **Embedded PDB**: Stack traces work without shipping separate `.pdb` files (`DebugType=embedded`)
-- **Compression**: Embedded assemblies are compressed, adding a layer of obfuscation
 
 ### Runtime
-- **Settings encryption**: AES-256-GCM with per-machine key (see security docs in CLAUDE.md)
-- **Crash marker signing**: HMAC-SHA256 prevents injection of fake crash reports
 - **SHA-256 checksums**: Published alongside every release for verification
 
 ### Code signing
@@ -201,34 +193,28 @@ The app checks GitHub Releases API every 6 hours for new versions via `UpdateSer
 
 ## Release Checklist
 
-1. **Update version** in 3 files:
-   - `BatteryNotifier.Core/Constants.cs` → `ApplicationVersion`
-   - `BatteryNotifier.Avalonia/BatteryNotifier.Avalonia.csproj` → `<Version>`
-   - `BatteryNotifier.Avalonia/Info.plist` → `CFBundleVersion` + `CFBundleShortVersionString`
-
-2. **Run tests locally**:
+1. **Run tests locally**:
    ```bash
    dotnet test
    ```
 
-3. **Test publish locally** (at least your current platform):
+2. **Test publish locally** (at least your current platform):
    ```bash
    dotnet publish BatteryNotifier.Avalonia/BatteryNotifier.Avalonia.csproj -c Release -r osx-arm64
    ./BatteryNotifier.Avalonia/bin/Release/net10.0/osx-arm64/publish/BatteryNotifier
    ```
 
-4. **Commit, tag, push**:
+3. **Bump the version, commit, tag, push**:
    ```bash
-   git commit -am "release: v3.3.0"
-   git tag v3.3.0
+   ./scripts/bump-version.sh patch --tag
    git push origin master --tags
    ```
 
-5. **Wait for CI** — builds all active targets, signs (if secrets configured), creates draft release
+4. **Wait for CI** — builds all targets, signs (if secrets configured), creates the release, updates winget and Homebrew
 
-6. **Review draft release** on GitHub — edit release notes if needed, then publish
+5. **Review the release** on GitHub — edit release notes if needed, then mark it as latest
 
-7. **Verify checksums** match artifacts:
+6. **Verify checksums** match artifacts:
    ```bash
    sha256sum -c checksums-sha256.txt
    ```
@@ -248,7 +234,7 @@ The app checks GitHub Releases API every 6 hours for new versions via `UpdateSer
 - `LSUIElement=true` in Info.plist hides the Dock icon (tray-only app)
 
 ### Linux
-- No installer needed — extract tarball, run binary
+- Run the AppImage, or extract the tarball and run the binary
 - For desktop integration, copy the `.desktop` file to `~/.local/share/applications/`
 - May need `chmod +x BatteryNotifier` after extraction
 
@@ -267,5 +253,8 @@ The app checks GitHub Releases API every 6 hours for new versions via `UpdateSer
 | `APPLE_ID` | macOS | Notarization |
 | `APPLE_TEAM_ID` | macOS | Notarization |
 | `APPLE_APP_PASSWORD` | macOS | Notarization |
+| `WINGET_TOKEN` | Windows | Submitting to winget |
+| `HOMEBREW_TAP_TOKEN` | macOS | Updating the Homebrew cask |
+| `GIT_EMAIL` | macOS | Author of the Homebrew commit |
 
-All secrets are optional — builds work without them, just unsigned.
+The signing secrets are optional: builds work without them, just unsigned. The winget and Homebrew jobs need theirs.

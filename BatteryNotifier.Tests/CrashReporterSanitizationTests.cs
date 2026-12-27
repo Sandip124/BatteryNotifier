@@ -3,14 +3,8 @@ using BatteryNotifier.Core.Services;
 
 namespace BatteryNotifier.Tests;
 
-/// <summary>
-/// Tests CrashReporter's content sanitization, PII removal,
-/// and markdown/HTML neutralization. Uses reflection to access
-/// private static methods since they are the core security layer.
-/// </summary>
 public class CrashReporterSanitizationTests
 {
-    // Use reflection to access private static methods
     private static string SanitizeLine(string line) =>
         (string)typeof(CrashReporter)
             .GetMethod("SanitizeLine", BindingFlags.NonPublic | BindingFlags.Static)!
@@ -25,11 +19,6 @@ public class CrashReporterSanitizationTests
         (string)typeof(CrashReporter)
             .GetMethod("SanitizeContent", BindingFlags.NonPublic | BindingFlags.Static)!
             .Invoke(null, [value])!;
-
-    // ── PII Removal ────────────────────────────────────────────────
-    // Note: SanitizeLine runs PII regex replacement first, then NeutralizeMarkdown
-    // which strips HTML-like tags. So placeholder text like <drive>, <user>, <redacted>
-    // gets removed by the HTML stripping. The important thing is that usernames are gone.
 
     [Theory]
     [InlineData(@"Error at C:\Users\Alice\Projects\app.cs", "Alice")]
@@ -58,14 +47,12 @@ public class CrashReporterSanitizationTests
         Assert.DoesNotContain("12345678-1234-1234-1234-123456789abc", result);
     }
 
-    // ── Line Truncation ─────────────────────────────────────────────
-
     [Fact]
     public void SanitizeLine_LongLine_IsTruncated()
     {
         var longLine = new string('A', 600);
         var result = SanitizeLine(longLine);
-        Assert.True(result.Length <= 510); // 500 + "…" + possible markdown neutralization
+        Assert.True(result.Length <= 510);
         Assert.EndsWith("…", result);
     }
 
@@ -76,8 +63,6 @@ public class CrashReporterSanitizationTests
         var result = SanitizeLine(shortLine);
         Assert.Equal(shortLine, result);
     }
-
-    // ── Markdown Neutralization ──────────────────────────────────────
 
     [Fact]
     public void NeutralizeMarkdown_RemovesHtmlTags()
@@ -92,18 +77,13 @@ public class CrashReporterSanitizationTests
     {
         var result = NeutralizeMarkdown("[Click me](https://evil.com)");
         Assert.Contains("⟦Click me⟧", result);
-        // Should not render as a clickable link
         Assert.DoesNotContain("[Click me]", result);
     }
 
     [Fact]
     public void NeutralizeMarkdown_BreaksMarkdownImages()
     {
-        // Image syntax ![alt](url) should be neutralized.
-        // The image regex runs BEFORE the link regex, so it produces ⟦img:alt text⟧(url).
-        // But then the URL inside (https://evil.com/...) gets broken by the bare URL regex.
         var result = NeutralizeMarkdown("![alt text](https://evil.com/image.png)");
-        // The ![...] brackets should be neutralized
         Assert.DoesNotContain("![alt text]", result);
     }
 
@@ -111,7 +91,6 @@ public class CrashReporterSanitizationTests
     public void NeutralizeMarkdown_BreaksExternalUrls()
     {
         var result = NeutralizeMarkdown("Visit https://attacker.com/payload");
-        // Should contain zero-width space to break auto-linking
         Assert.Contains("\u200B", result);
     }
 
@@ -120,7 +99,6 @@ public class CrashReporterSanitizationTests
     {
         var repoUrl = "https://github.com/Sandip124/BatteryNotifier/issues/123";
         var result = NeutralizeMarkdown($"See {repoUrl}");
-        // Trusted URL should NOT be broken
         Assert.Contains(repoUrl, result);
     }
 
@@ -130,8 +108,6 @@ public class CrashReporterSanitizationTests
         var text = "Normal log line with no special chars 2024-01-15 10:30:00";
         Assert.Equal(text, NeutralizeMarkdown(text));
     }
-
-    // ── SanitizeContent ──────────────────────────────────────────────
 
     [Fact]
     public void SanitizeContent_Empty_ReturnsEmpty()
@@ -156,20 +132,6 @@ public class CrashReporterSanitizationTests
         Assert.True(result.Length <= 510);
     }
 
-    // ── Report Building ──────────────────────────────────────────────
-
-    [Fact]
-    public void BuildManualReport_ContainsExpectedSections()
-    {
-        var report = CrashReporter.BuildManualReport();
-
-        Assert.Contains("Manual Log Report", report);
-        Assert.Contains("System Info", report);
-        Assert.Contains("Version:", report);
-        Assert.Contains("OS:", report);
-        Assert.Contains("Runtime:", report);
-    }
-
     [Fact]
     public void BuildCrashReport_SanitizesCrashDetails()
     {
@@ -184,8 +146,6 @@ public class CrashReporterSanitizationTests
         Assert.DoesNotContain("<script>", report);
         Assert.Contains("Crash Report", report);
     }
-
-    // ── SaveReportToFile ──────────────────────────────────────────────
 
     [Fact]
     public void SaveReportToFile_CreatesFile()

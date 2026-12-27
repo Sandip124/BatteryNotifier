@@ -3,13 +3,8 @@ using BatteryNotifier.Core.Services;
 
 namespace BatteryNotifier.Tests;
 
-/// <summary>
-/// Tests for UpdateService version parsing and data model validation.
-/// Network-dependent tests (actual GitHub API calls) are excluded.
-/// </summary>
 public class UpdateServiceTests
 {
-    // Access the private ParseVersion method via reflection
     private static Version? ParseVersion(string versionString)
     {
         var method = typeof(UpdateService).GetMethod("ParseVersion",
@@ -25,7 +20,7 @@ public class UpdateServiceTests
     {
         var version = ParseVersion(input);
         Assert.NotNull(version);
-        Assert.Equal(major, version!.Major);
+        Assert.Equal(major, version.Major);
         Assert.Equal(minor, version.Minor);
         Assert.Equal(build, version.Build);
     }
@@ -73,5 +68,4 @@ public class UpdateServiceTests
 
         Assert.Equal(v1, v2);
     }
-
 }

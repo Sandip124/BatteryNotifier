@@ -12,7 +12,6 @@ Screenshot:
 
 - **Battery notifications** — alerts when battery is full (while charging) or low (while discharging)
 - **Customizable thresholds** — set your own full/low battery percentage triggers
-- **Battery drainer detection** — shows which apps are draining your battery the most, with estimated time impact and actionable tips
 - **Battery health dashboard** — capacity, cycle count, temperature, power draw, charge history sparkline, and wear trend
 - **Sound library** — built-in synthesized tones, bundled Editor's Choice sounds, or import your own
 - **System tray** — runs quietly in the background, click to show/hide
@@ -20,7 +19,6 @@ Screenshot:
 - **Themes** — System, Light, and Dark mode
 - **Launch at startup** — auto-start with your OS
 - **Escalating notifications** — Duolingo-inspired backoff so you're not spammed
-- **Encrypted settings** — encrypted at rest (DPAPI on Windows, AES-256-GCM on macOS/Linux)
 
 ## Download
 
@@ -28,9 +26,19 @@ Grab the latest release from [GitHub Releases](https://github.com/Sandip124/Batt
 
 | Platform | Download |
 |---|---|
-| Windows x64 | `BatteryNotifier-win-x64.zip` |
-| Windows ARM64 | `BatteryNotifier-win-arm64.zip` |
-| macOS Apple Silicon | `BatteryNotifier-osx-arm64.tar.gz` |
+| Windows x64 | `BatteryNotifier-win-Setup-win-x64.exe`, or `BatteryNotifier-win-x64.zip` without an installer |
+| Windows ARM64 | `BatteryNotifier-win-Setup-win-arm64.exe`, or `BatteryNotifier-win-arm64.zip` without an installer |
+| macOS Apple Silicon | `BatteryNotifier-osx-Setup-osx-arm64.pkg` |
+| Linux x64 | `BatteryNotifier-linux-x64.AppImage`, or `BatteryNotifier-linux-x64.tar.gz` |
+| Linux ARM64 | `BatteryNotifier-linux-arm64.AppImage`, or `BatteryNotifier-linux-arm64.tar.gz` |
+
+## Uninstall
+
+- **Windows, installer:** uninstall it in Settings > Apps. This also removes your settings, history and the startup entry.
+- **Windows, zip:** turn off **Launch at startup** first, then delete the app folder and `%APPDATA%\BatteryNotifier`.
+- **macOS:** move the app to the Trash. The startup entry removes itself at the next login. To remove your settings too,
+  delete `~/Library/Application Support/BatteryNotifier`. With Homebrew, `brew uninstall --zap battery-notifier` removes everything.
+- **Linux:** delete the app, `~/.config/BatteryNotifier` and `~/.config/autostart/BatteryNotifier.desktop`.
 
 ## Build from Source
 
@@ -54,6 +62,7 @@ dotnet publish BatteryNotifier.Avalonia/BatteryNotifier.Avalonia.csproj -c Relea
 
 | Category | Sounds | Description |
 |---|---|---|
+| Silent | No sound | The card and screen flash still appear |
 | Built-in (synthesized) | Zen, Harp, Breeze, Bloom, Pulse, Klaxon, Rattle, Chime, Alert, Beacon | Short tones generated at runtime |
 | Editor's Choice (bundled) | Rock N Roll, Admonition, Snowy Glow, Legacy | Curated music clips shipped with the app |
 | Custom (imported) | Your files | Import any `.wav`, `.mp3`, `.m4a`, `.ogg`, `.flac`, or `.aac` file |

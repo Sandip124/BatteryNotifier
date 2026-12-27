@@ -10,7 +10,7 @@
         <ApplicationIcon>Assets\battery-notifier-logo.ico</ApplicationIcon>
         <AssemblyName>BatteryNotifier</AssemblyName>
         <Product>BatteryNotifier</Product>
-        <Version>4.2.1</Version>
+        <Version>4.3.0</Version>
         <AssemblyVersion>$(Version).0</AssemblyVersion>
         <FileVersion>$(Version).0</FileVersion>
         <Company>Sandip Choudhary</Company>
@@ -21,11 +21,6 @@
         <RepositoryUrl>https://github.com/Sandip124/BatteryNotifier</RepositoryUrl>
         <RepositoryType>git</RepositoryType>
         <NeutralLanguage>en</NeutralLanguage>
-
-        <!-- Security hardening -->
-        <EnableNETAnalyzers>true</EnableNETAnalyzers>
-        <AnalysisLevel>latest-all</AnalysisLevel>
-        <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
 
         <!-- Publishing defaults (overridable via CLI -p: flags) -->
         <SelfContained>true</SelfContained>
@@ -57,6 +52,25 @@
         <DebugSymbols>false</DebugSymbols>
     </PropertyGroup>
 
+    <!-- macOS ships as native code: half the launch time and a third less memory than the JIT.
+         Windows stays on the JIT because WMI (System.Management) does not support Native AOT. -->
+    <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('osx'))">
+        <PublishAot>true</PublishAot>
+        <PublishSingleFile>false</PublishSingleFile>
+        <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    </PropertyGroup>
+
+    <PropertyGroup>
+        <IsWindowsTarget Condition="$([MSBuild]::IsOSPlatform('Windows')) OR $(RuntimeIdentifier.StartsWith('win'))">true</IsWindowsTarget>
+    </PropertyGroup>
+
+    <!-- BatteryNotifier.Core's own root descriptor does not flow across the project reference into
+         this executable's trim step, so the WMI power watcher threw MissingMethodException on
+         WbemDefPath at runtime despite that descriptor existing. Root it here too. -->
+    <ItemGroup Condition="'$(IsWindowsTarget)' == 'true'">
+        <TrimmerRootDescriptor Include="..\BatteryNotifier.Core\ILLink.Descriptors.Windows.xml" />
+    </ItemGroup>
+
     <ItemGroup>
         <!-- Embed all assets as Avalonia resources, except platform icon files that need to be on disk -->
         <AvaloniaResource Include="Assets\**" Exclude="Assets\battery-notifier-logo.icns" />
@@ -75,19 +89,17 @@
 
 
     <ItemGroup>
-        <PackageReference Include="Avalonia" Version="11.3.12" />
-        <PackageReference Include="Avalonia.Desktop" Version="11.3.12" />
-        <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.12" />
-        <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.12" />
-        <!-- Removed Avalonia.Fonts.Inter (~8 MB) — uses system fonts instead -->
-        <!--Condition below is needed to remove Avalonia.Diagnostics package from build output in Release configuration.-->
-        <PackageReference Condition="'$(Configuration)' == 'Debug'" Include="Avalonia.Diagnostics" Version="11.3.12" />
-        <PackageReference Include="Avalonia.ReactiveUI" Version="11.3.8" />
+        <PackageReference Include="Avalonia" Version="12.2.2" />
+        <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+        <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+        <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+        <PackageReference Include="ReactiveUI.Avalonia" Version="12.0.3" />
         <PackageReference Include="Velopack" Version="0.0.1298" />
     </ItemGroup>
 
 
     <ItemGroup>
+      <InternalsVisibleTo Include="BatteryNotifier.Tests" />
       <ProjectReference Include="..\BatteryNotifier.Core\BatteryNotifier.Core.csproj" />
     </ItemGroup>
 

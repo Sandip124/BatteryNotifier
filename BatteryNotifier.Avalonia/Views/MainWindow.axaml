@@ -3,6 +3,7 @@
         xmlns:vm="using:BatteryNotifier.Avalonia.ViewModels"
         xmlns:controls="using:BatteryNotifier.Avalonia.Controls"
         xmlns:components="clr-namespace:BatteryNotifier.Avalonia.Views.Components"
+        xmlns:models="clr-namespace:BatteryNotifier.Core.Models;assembly=BatteryNotifier.Core"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d" d:DesignWidth="400" d:DesignHeight="510"
@@ -10,9 +11,8 @@
         x:DataType="vm:MainWindowViewModel"
         Width="400" Height="510"
         CanResize="False"
-        SystemDecorations="Full"
+        WindowDecorations="BorderOnly"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaChromeHints="NoChrome"
         ExtendClientAreaTitleBarHeightHint="-1"
         TransparencyLevelHint="AcrylicBlur"
         Background="Transparent"
@@ -27,20 +27,21 @@
       <Border Padding="4">
         <Grid>
 
-        <!-- Home screen (always visible — settings overlays on top) -->
         <Grid RowDefinitions="Auto,*">
 
-            <!-- Header (drag handle) — ZIndex keeps it above the ambient glow -->
-            <Border Grid.Row="0" Padding="12,10" Name="TitleBar"  CornerRadius="8"
+            <Border Grid.Row="0" Padding="12,10" Name="TitleBar" CornerRadius="8"
                     ZIndex="1"
                     Background="{DynamicResource AppHeaderBackground}"
                     PointerPressed="TitleBar_PointerPressed">
-                <Grid ColumnDefinitions="32,*,Auto" VerticalAlignment="Center">
+                <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
                     <Image Grid.Column="0" Margin="0,0,10,0" Width="28" Height="28"
                            Source="/Assets/BatteryNotifierLogo.png"
-                           RenderOptions.BitmapInterpolationMode="MediumQuality" />
+                           RenderOptions.BitmapInterpolationMode="MediumQuality"
+                           Cursor="Hand"
+                           ToolTip.Tip="About BatteryNotifier"
+                           PointerPressed="Logo_PointerPressed" />
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-                        <TextBlock FontSize="14" FontWeight="SemiBold"
+                        <TextBlock FontSize="15" FontWeight="SemiBold"
                                    Foreground="{DynamicResource AppForeground}">BatteryNotifier</TextBlock>
                         <TextBlock FontSize="11" VerticalAlignment="Center"
                                    Foreground="{DynamicResource AppSubtleText}"
@@ -53,78 +54,74 @@
                 </Grid>
             </Border>
 
-            <!-- Battery Status -->
             <Grid Grid.Row="1" ColumnDefinitions="*" ClipToBounds="False">
                 <Border Margin="8,4,8,8" ClipToBounds="False">
                     <Grid RowDefinitions="*,Auto,Auto" ColumnDefinitions="*" ClipToBounds="False">
 
-                        <!-- Battery display area — tappable to open health details -->
                         <StackPanel Grid.Row="0" HorizontalAlignment="Center" VerticalAlignment="Center"
                                     Spacing="0" ClipToBounds="False">
                             <controls:BatteryIndicatorControl
                                 Width="200" Height="110"
                                 Percentage="{Binding BatteryPercentage}"
                                 IsCharging="{Binding IsCharging}" />
-                            <TextBlock TextAlignment="Center" FontSize="40" FontWeight="Bold"
+                            <TextBlock TextAlignment="Center" FontSize="40" FontWeight="SemiBold"
                                        Margin="0,12,0,0"
                                        Text="{Binding BatteryPercentage, StringFormat='{}{0:F0}%'}" />
 
-                            <!-- Charging status — green, prominent -->
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
                                         Margin="0,2,0,0"
                                         IsVisible="{Binding IsCharging}">
                                 <PathIcon Data="{StaticResource Icon.LightningFill}"
                                           VerticalAlignment="Center"
-                                          Foreground="#4CAF50"
+                                          Foreground="{DynamicResource AppPositiveForeground}"
                                           Width="13" Height="13" />
-                                <TextBlock Margin="3,0,0,0" VerticalAlignment="Center"
-                                           FontSize="14" FontWeight="SemiBold"
-                                           Foreground="#4CAF50" Text="{Binding BatteryStatus}" />
+                                <TextBlock Margin="4,0,0,0" VerticalAlignment="Center"
+                                           FontSize="15" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource AppPositiveForeground}" Text="{Binding BatteryStatus}" />
                             </StackPanel>
 
-                            <!-- Discharging status — uses foreground, not subtle -->
-                            <TextBlock TextAlignment="Center" FontSize="14"
+                            <TextBlock TextAlignment="Center" FontSize="15"
                                        Margin="0,2,0,0"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource AppForeground}"
                                        IsVisible="{Binding IsCharging, Converter={x:Static BoolConverters.Not}}"
                                        Text="{Binding BatteryStatus}" />
 
-                            <!-- Contextual detail: time + tip — lighter, clearly secondary -->
                             <TextBlock TextAlignment="Center"
                                        Margin="0,4,0,0"
-                                       FontSize="11.5"
-                                       Opacity="0.5"
-                                       Foreground="{DynamicResource AppForeground}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource AppSubtleText}"
                                        IsVisible="{Binding StatusLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                        Text="{Binding StatusLine}" />
 
-                            <!-- Health pill (clickable) -->
                             <Border HorizontalAlignment="Center"
                                     Margin="0,10,0,0"
-                                    Padding="10,5"
+                                    Padding="10,6"
                                     CornerRadius="12"
                                     Background="{DynamicResource AppCardBackground}"
                                     BorderBrush="{DynamicResource AppCardBorder}"
                                     BorderThickness="1"
                                     Cursor="Hand"
                                     PointerPressed="HealthBar_PointerPressed">
-                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
                                     <PathIcon Data="{Binding HealthIcon}"
-                                              Foreground="{Binding HealthAccentColor}"
+                                              Classes.good="{Binding HealthStatus, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:MetricStatus.Good}}"
+                                              Classes.fair="{Binding HealthStatus, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:MetricStatus.Fair}}"
+                                              Classes.poor="{Binding HealthStatus, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:MetricStatus.Poor}}"
                                               Width="10" Height="10" VerticalAlignment="Center" />
                                     <TextBlock FontSize="11" FontWeight="Medium"
-                                               Foreground="{Binding HealthAccentColor}"
+                                               Classes.good="{Binding HealthStatus, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:MetricStatus.Good}}"
+                                               Classes.fair="{Binding HealthStatus, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:MetricStatus.Fair}}"
+                                               Classes.poor="{Binding HealthStatus, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:MetricStatus.Poor}}"
                                                VerticalAlignment="Center"
                                                Text="{Binding HealthSummary}" />
                                 </StackPanel>
                             </Border>
                         </StackPanel>
 
-                        <!-- DND notice -->
                         <Border Grid.Row="1"
                                 IsVisible="{Binding IsDndActive}"
-                                CornerRadius="8" Padding="10,7"
+                                CornerRadius="8" Padding="10,8"
                                 Margin="0,0,0,6"
                                 Background="#2E1976D2">
                             <Grid ColumnDefinitions="Auto,8,*">
@@ -134,103 +131,98 @@
                                           Foreground="{DynamicResource AppAccentForeground}"
                                           VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="2"
-                                           Text="{Binding DndMessage}"
-                                           FontSize="11.5"
+                                           Text="Do Not Disturb is on. Only critical alerts will show."
+                                           FontSize="12"
                                            Foreground="{DynamicResource AppAccentForeground}"
                                            TextWrapping="Wrap"
                                            VerticalAlignment="Center" />
                             </Grid>
                         </Border>
 
-                        <!-- Notifications paused notice (hidden when DND is active — DND already suppresses) -->
                         <Border Grid.Row="1"
                                 IsVisible="{Binding ShowPausedBanner}"
-                                CornerRadius="8" Padding="10,7"
-                                Margin="0,0,0,6"
-                                Background="#2EFF9800">
+                                CornerRadius="8" Padding="10,8"
+                                Margin="0,40,0,0"
+                                Background="{DynamicResource AppWarningBackground}">
                             <Grid ColumnDefinitions="Auto,8,*,8,Auto">
                                 <PathIcon Grid.Column="0"
                                           Data="{StaticResource Icon.BellSlash}"
                                           Width="14" Height="14"
-                                          Foreground="#FF9800"
+                                          Foreground="{DynamicResource AppWarningForeground}"
                                           VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="2"
-                                           Text="Notifications paused · auto-resumes in 2h"
-                                           FontSize="11.5"
-                                           Foreground="#FF9800"
+                                           Text="{Binding PausedBannerText}"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource AppWarningForeground}"
                                            VerticalAlignment="Center" />
                                 <Button Grid.Column="4"
                                         Command="{Binding ResumeNotificationsCommand}"
                                         Theme="{StaticResource PrimaryButton}"
-                                        Padding="8,3" FontSize="10"
+                                        Padding="12,6" CornerRadius="8" FontSize="11"
                                         VerticalAlignment="Center"
                                         ToolTip.Tip="Resume notifications">
-                                    <TextBlock Text="Resume" Foreground="#FF9800" FontWeight="SemiBold" />
+                                    <TextBlock Text="Resume" Foreground="{DynamicResource AppWarningForeground}" FontWeight="SemiBold" />
                                 </Button>
                             </Grid>
                         </Border>
 
-                        <!-- Quick Settings -->
-                        <Border Grid.Row="2" CornerRadius="12" BorderThickness="1" ClipToBounds="True"
-                                Margin="0,6,0,0"
-                                BorderBrush="{DynamicResource AppCardBorder}"
-                                Background="{DynamicResource AppCardBackground}">
-                            <StackPanel>
-                                <TextBlock Padding="12,10,12,4" FontSize="12" FontWeight="Normal"
-                                           Foreground="{DynamicResource AppSubtleText}">QUICK SETTINGS</TextBlock>
+                        <StackPanel Grid.Row="2" Margin="0,6,0,0" Spacing="6"
+                                    IsVisible="{Binding !IsNotificationsPaused}">
+                            <TextBlock Margin="4,0,0,0" FontSize="12" FontWeight="Normal"
+                                       Foreground="{DynamicResource AppSubtleText}">Pause notifications for</TextBlock>
 
-                                <!-- Full Battery notification -->
-                                <Border Padding="12,4">
-                                    <Grid ColumnDefinitions="Auto,*,42">
+                            <Border CornerRadius="12" BorderThickness="0" ClipToBounds="True"
+                                    BorderBrush="{DynamicResource AppCardBorder}"
+                                    Background="{DynamicResource AppCardBackground}">
+                            <StackPanel Margin="12,10">
+                                <Button Command="{Binding OpenPauseSheetCommand}"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        Padding="8,6" MinHeight="32"
+                                        CornerRadius="8"
+                                        BorderThickness="0"
+                                        Background="{DynamicResource AppSelectBoxBg}"
+                                        BorderBrush="{DynamicResource AppCardBorder}"
+                                        Cursor="Hand">
+                                    <Button.Styles>
+                                        <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                                            <Setter Property="Background" Value="{DynamicResource AppSelectBoxHoverBg}" />
+                                        </Style>
+                                    </Button.Styles>
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
                                         <PathIcon Grid.Column="0"
-                                                  Data="{StaticResource Icon.BatteryFullFill}"
-                                                  Foreground="#388E3C"
-                                                  Width="20" Height="20"
-                                                  Margin="0,0,8,0"
+                                                  Data="{StaticResource Icon.BellSlash}"
+                                                  Width="12" Height="12"
+                                                  Foreground="{DynamicResource AppSubtleText}"
+                                                  Margin="0,0,6,0"
                                                   VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13">Full Battery Notification</TextBlock>
-                                        <ToggleSwitch Grid.Column="2"
-                                                      IsChecked="{Binding FullBatteryAlertEnabled}"
-                                                      OnContent="" OffContent=""
-                                                      Margin="0" Padding="0" />
-                                    </Grid>
-                                </Border>
-
-                                <!-- Low Battery notification -->
-                                <Border Padding="12,4,12,8">
-                                    <Grid ColumnDefinitions="Auto,*,42">
-                                        <PathIcon Grid.Column="0"
-                                                  Data="{StaticResource Icon.BatteryLowFill}"
-                                                  Foreground="#F57A00"
-                                                  Width="20" Height="20"
-                                                  Margin="0,0,8,0"
+                                        <TextBlock Grid.Column="1"
+                                                   Text="Choose duration"
+                                                   FontSize="12"
+                                                   VerticalAlignment="Center" />
+                                        <PathIcon Grid.Column="2"
+                                                  Data="{StaticResource Icon.CaretUpDown}"
+                                                  Width="11" Height="11"
+                                                  Foreground="{DynamicResource AppSubtleText}"
                                                   VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13">Low Battery Notification</TextBlock>
-                                        <ToggleSwitch Grid.Column="2"
-                                                      IsChecked="{Binding LowBatteryAlertEnabled}"
-                                                      OnContent="" OffContent=""
-                                                      Margin="0" Padding="0" />
                                     </Grid>
-                                </Border>
+                                </Button>
                             </StackPanel>
-                        </Border>
+                            </Border>
+                        </StackPanel>
                     </Grid>
                 </Border>
             </Grid>
 
-
         </Grid>
 
-        <!-- Settings screen (overlays home when CurrentView is set) -->
         <ContentControl x:Name="SettingsContent"
                         Content="{Binding CurrentView}"
                         Background="{DynamicResource AppWindowBackground}"
                         IsVisible="False"
                         RenderTransform="translateX(400px)">
-            <!-- Transitions set dynamically in code-behind for directional easing -->
         </ContentControl>
 
-        <!-- Inline notification toast -->
         <Border IsVisible="{Binding IsInlineNotificationVisible}"
                 VerticalAlignment="Top" HorizontalAlignment="Stretch"
                 Margin="8,56,8,0"
@@ -246,10 +238,10 @@
                     <Setter Property="Background" Value="#1976D2" />
                 </Style>
                 <Style Selector="Border#InlineNotificationBar.Success">
-                    <Setter Property="Background" Value="#388E3C" />
+                    <Setter Property="Background" Value="#2E7D32" />
                 </Style>
                 <Style Selector="Border#InlineNotificationBar.Warning">
-                    <Setter Property="Background" Value="#F57A00" />
+                    <Setter Property="Background" Value="#B45309" />
                 </Style>
                 <Style Selector="Border#InlineNotificationBar.Error">
                     <Setter Property="Background" Value="#D32F2F" />
@@ -257,7 +249,7 @@
             </Border.Styles>
             <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0" Text="{Binding InlineNotificationMessage}"
-                           Foreground="White" FontSize="12.5"
+                           Foreground="White" FontSize="13"
                            VerticalAlignment="Center"
                            TextWrapping="Wrap" />
                 <Button Grid.Column="1" Command="{Binding DismissInlineNotificationCommand}"
@@ -273,9 +265,13 @@
         </Grid>
       </Border>
 
-      <!-- Health bottom sheet — outside padding, fills full clip area -->
       <components:HealthBottomSheet
           x:Name="HealthSheet"
+          IsVisible="False"
+          ZIndex="5" />
+
+      <components:PauseDurationSheet
+          x:Name="PauseSheet"
           IsVisible="False"
           ZIndex="5" />
       </Panel>

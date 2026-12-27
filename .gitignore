@@ -363,3 +363,9 @@ MigrationBackup/
 FodyWeavers.xsd
 
 Deployment/
+
+# Screenshots from the UI tests
+TestResults/
+
+# Rider
+.idea/
