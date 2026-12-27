@@ -38,7 +38,7 @@
         <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
     </ItemGroup>
 
-    <!-- Windows-only: WMI for battery info, shortcuts, DPAPI, NAudio for sound -->
+    <!-- Windows-only: WMI for battery info, shortcuts, NAudio for sound, DPAPI for EncryptedSettingsImport -->
     <ItemGroup Condition="'$(IsWindowsTarget)' == 'true'">
         <PackageReference Include="System.Management" Version="9.0.8" />
         <PackageReference Include="WindowsShortcutFactory" Version="1.2.0" />

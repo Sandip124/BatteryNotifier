@@ -20,7 +20,6 @@ Screenshot:
 - **Themes** — System, Light, and Dark mode
 - **Launch at startup** — auto-start with your OS
 - **Escalating notifications** — Duolingo-inspired backoff so you're not spammed
-- **Encrypted settings** — encrypted at rest (DPAPI on Windows, AES-256-GCM on macOS/Linux)
 
 ## Download
 

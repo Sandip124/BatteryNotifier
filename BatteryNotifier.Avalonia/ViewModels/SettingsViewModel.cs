@@ -182,7 +182,7 @@ public sealed class SettingsViewModel : ViewModelBase, IDisposable
         {
             if (_settings.AlertVolume == value) return;
             _settings.AlertVolume = value;
-            // The slider fires rapidly while dragging — debounce the encrypted save.
+            // The slider fires rapidly while dragging — debounce the save.
             _volumeSave.Debounce(() => Dispatcher.UIThread.Post(_settings.Save), 400);
             this.RaisePropertyChanged();
             this.RaisePropertyChanged(nameof(AlertVolumeDisplay));

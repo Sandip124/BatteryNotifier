@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using BatteryNotifier.Core.Logger;
@@ -12,7 +11,6 @@ namespace BatteryNotifier.Core.Services;
 ///
 /// Security:
 /// - Rate limiting: max 1 report per hour (persisted to disk)
-/// - Crash marker validation: HMAC signature prevents injection of fake crash reports
 /// - Content sanitization: markdown/HTML stripped, PII removed, content length bounded
 /// - Delivery: opens a pre-filled GitHub issue in the browser — user reviews before submitting
 /// </summary>
@@ -21,7 +19,6 @@ public static class CrashReporter
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("CrashReporter");
 
     private const string CrashMarkerFileName = ".crash-report";
-    private const string CrashMarkerSigFileName = ".crash-report.sig";
     private const int MaxLogLines = 200;
     private const int MaxLogFileSize = 512 * 1024; // 512 KB per file
     private const int MaxCrashMarkerSize = 64 * 1024; // 64 KB
@@ -30,14 +27,11 @@ public static class CrashReporter
     private static string DataDirectory => Constants.AppDataDirectory;
 
     private static string CrashMarkerPath => Path.Combine(DataDirectory, CrashMarkerFileName);
-    private static string CrashMarkerSigPath => Path.Combine(DataDirectory, CrashMarkerSigFileName);
 
-    // ── Crash Marker (HMAC-signed) ───────────────────────────────
+    // ── Crash Marker ─────────────────────────────────────────────
 
     /// <summary>
     /// Write a crash marker file so the next launch knows a crash occurred.
-    /// The marker is HMAC-signed with the settings key to prevent injection
-    /// of fake crash reports by writing arbitrary files to the data directory.
     /// </summary>
     public static void WriteCrashMarker(Exception? exception)
     {
@@ -57,12 +51,7 @@ public static class CrashReporter
                 content.AppendLine(SanitizeException(exception));
             }
 
-            var markerContent = content.ToString();
-            File.WriteAllText(CrashMarkerPath, markerContent);
-
-            // Sign the marker so we can verify it wasn't tampered with
-            var signature = ComputeHmac(markerContent);
-            File.WriteAllText(CrashMarkerSigPath, signature);
+            File.WriteAllText(CrashMarkerPath, content.ToString());
         }
         catch
         {
@@ -72,7 +61,6 @@ public static class CrashReporter
 
     /// <summary>
     /// Check if a crash marker exists from a previous session.
-    /// Validates the HMAC signature to reject injected/tampered markers.
     /// Returns the crash details or null if no crash occurred.
     /// </summary>
     public static string? DetectPreviousCrash()
@@ -85,85 +73,32 @@ public static class CrashReporter
             var fileInfo = new FileInfo(CrashMarkerPath);
             if (fileInfo.Length > MaxCrashMarkerSize)
             {
-                CleanupCrashMarker();
+                DeleteFileQuietly(CrashMarkerPath);
                 return null;
             }
 
             var content = File.ReadAllText(CrashMarkerPath);
-
-            // Verify HMAC signature — rejects injected or tampered markers
-            if (File.Exists(CrashMarkerSigPath))
-            {
-                var expectedSig = File.ReadAllText(CrashMarkerSigPath).Trim();
-                var actualSig = ComputeHmac(content);
-
-                if (!CryptographicOperations.FixedTimeEquals(
-                        Encoding.UTF8.GetBytes(expectedSig),
-                        Encoding.UTF8.GetBytes(actualSig)))
-                {
-                    CleanupCrashMarker();
-                    return null;
-                }
-            }
-            else
-            {
-                CleanupCrashMarker();
-                return null;
-            }
-
-            CleanupCrashMarker();
+            DeleteFileQuietly(CrashMarkerPath);
             return content;
         }
         catch (Exception ex)
         {
             Logger.Warning(ex, "Failed to read crash marker");
-            CleanupCrashMarker();
+            DeleteFileQuietly(CrashMarkerPath);
             return null;
         }
-    }
-
-    private static void CleanupCrashMarker()
-    {
-        DeleteFileQuietly(CrashMarkerPath);
-        DeleteFileQuietly(CrashMarkerSigPath);
     }
 
     private static void DeleteFileQuietly(string path)
     {
         try
         {
-            if (File.Exists(path)) File.Delete(path);
+            File.Delete(path);
         }
         catch (Exception ex)
         {
             Logger.Debug(ex, "Failed to delete file {Path}", path);
         }
-    }
-
-    /// <summary>
-    /// Computes HMAC-SHA256 of content using the settings encryption key.
-    /// This ties crash marker authenticity to the same key used for settings,
-    /// so only this app instance (with access to .settings.key) can create valid markers.
-    /// </summary>
-    private static string ComputeHmac(string content)
-    {
-        var keyPath = Path.Combine(Constants.AppDataDirectory, ".settings.key");
-
-        byte[] key;
-        if (File.Exists(keyPath))
-        {
-            key = File.ReadAllBytes(keyPath);
-        }
-        else
-        {
-            // Fallback — use a deterministic key from machine-specific data
-            key = SHA256.HashData(Encoding.UTF8.GetBytes(
-                Environment.MachineName + Environment.UserName + Constants.AppName));
-        }
-
-        var contentBytes = Encoding.UTF8.GetBytes(content);
-        var hmac = HMACSHA256.HashData(key, contentBytes);
-        return Convert.ToHexStringLower(hmac);
     }
 
     // ── Log Collection ───────────────────────────────────────────

@@ -187,8 +187,6 @@ The app checks GitHub Releases API every 6 hours for new versions via `UpdateSer
 - **Compression**: Embedded assemblies are compressed, adding a layer of obfuscation
 
 ### Runtime
-- **Settings encryption**: AES-256-GCM with per-machine key (see security docs in CLAUDE.md)
-- **Crash marker signing**: HMAC-SHA256 prevents injection of fake crash reports
 - **SHA-256 checksums**: Published alongside every release for verification
 
 ### Code signing

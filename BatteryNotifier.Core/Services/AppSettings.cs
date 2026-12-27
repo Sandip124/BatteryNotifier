@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BatteryNotifier.Core.Logger;
@@ -10,7 +9,7 @@ namespace BatteryNotifier.Core.Services;
 
 public sealed class AppSettings
 {
-    private static readonly Lazy<AppSettings> _instance = new(CreateAndLoad);
+    private static readonly Lazy<AppSettings> _instance = new(Load);
     public static AppSettings Instance => _instance.Value;
 
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("AppSettings");
@@ -18,14 +17,6 @@ public sealed class AppSettings
     private const string SettingsFileName = "appsettings.json";
     private readonly Lock _saveLock = new();
     private static string SettingsFilePath => Path.Combine(GetSettingsDirectory(), SettingsFileName);
-
-    // Notification Settings
-    public bool FullBatteryNotification { get; set; } = true;
-    public bool LowBatteryNotification { get; set; } = true;
-    public int FullBatteryNotificationValue { get; set; } = 96;
-    public int LowBatteryNotificationValue { get; set; } = 25;
-    public string? FullBatteryNotificationMusic { get; set; } = "builtin:Harp";
-    public string? LowBatteryNotificationMusic { get; set; } = "builtin:Klaxon";
 
     // Window Settings
     public bool StartMinimized { get; set; } = true;
@@ -62,16 +53,16 @@ public sealed class AppSettings
     // App Identity
     public string AppId { get; set; } = Guid.NewGuid().ToString();
 
-    /// <summary>Used by the JSON deserializer — must NOT call Load() to avoid infinite recursion.</summary>
+    // Fields of settings version 1 (app 4.0.x), read once by MigrateToAlerts and then dropped.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? FullBatteryNotification { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? LowBatteryNotification { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? FullBatteryNotificationValue { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? LowBatteryNotificationValue { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? FullBatteryNotificationMusic { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? LowBatteryNotificationMusic { get; set; }
+
     [JsonConstructor]
     internal AppSettings() { }
-
-    private static AppSettings CreateAndLoad()
-    {
-        var settings = new AppSettings();
-        settings.Load();
-        return settings;
-    }
 
     private static string GetSettingsDirectory()
     {
@@ -85,93 +76,62 @@ public sealed class AppSettings
         return settingsDir;
     }
 
-    public void Load()
+    internal static AppSettings Load()
     {
+        var path = SettingsFilePath;
         try
         {
-            if (!File.Exists(SettingsFilePath))
-            {
-                Logger.Information("No settings file found — creating defaults at {Path}", SettingsFilePath);
-                Alerts = CreateDefaultAlerts();
-                SettingsVersion = 2;
-                Save();
-                return;
-            }
+            if (File.Exists(path))
+                return Read(File.ReadAllBytes(path));
 
-            var rawBytes = File.ReadAllBytes(SettingsFilePath);
-            string json;
-
-            if (SettingsEncryption.IsPlaintext(rawBytes))
-            {
-                // Legacy plaintext — migrate to encrypted on next save
-                json = System.Text.Encoding.UTF8.GetString(rawBytes);
-            }
-            else
-            {
-                // Encrypted — decrypt with AES-GCM (throws if tampered)
-                json = SettingsEncryption.Decrypt(rawBytes, GetSettingsDirectory());
-            }
-
-            var settings = JsonSerializer.Deserialize(json, AppSettingsJsonContext.Default.AppSettings);
-
-            if (settings != null)
-            {
-                FullBatteryNotification = settings.FullBatteryNotification;
-                LowBatteryNotification = settings.LowBatteryNotification;
-                FullBatteryNotificationValue = settings.FullBatteryNotificationValue;
-                LowBatteryNotificationValue = settings.LowBatteryNotificationValue;
-                FullBatteryNotificationMusic = SanitizeSoundPath(settings.FullBatteryNotificationMusic);
-                LowBatteryNotificationMusic = SanitizeSoundPath(settings.LowBatteryNotificationMusic);
-                StartMinimized = settings.StartMinimized;
-                WindowPositionX = settings.WindowPositionX;
-                WindowPositionY = settings.WindowPositionY;
-                ThemeMode = settings.ThemeMode;
-                LaunchAtStartup = settings.LaunchAtStartup;
-                AutoCheckForUpdates = settings.AutoCheckForUpdates;
-                ScreenFlashEnabled = settings.ScreenFlashEnabled;
-                AlertVolume = Math.Clamp(settings.AlertVolume, 0, 100);
-                AcAlerts = settings.AcAlerts;
-                NotificationPosition = settings.NotificationPosition;
-                SettingsVersion = settings.SettingsVersion;
-                Alerts = settings.Alerts ?? new List<BatteryAlert>();
-                AppId = settings.AppId;
-
-                // Migrate v1 → v2: convert flat thresholds to alerts
-                if (SettingsVersion < 2)
-                {
-                    MigrateToAlerts();
-                }
-
-                // Sanitize alert sounds
-                foreach (var alert in Alerts)
-                {
-                    alert.Sound = SanitizeSoundPath(alert.Sound);
-                }
-
-                Logger.Information("Settings loaded: v{Version}, {AlertCount} alerts", SettingsVersion, Alerts.Count);
-            }
-
-            // Re-save to encrypt if it was plaintext (migration)
-            if (SettingsEncryption.IsPlaintext(rawBytes))
-            {
-                Save();
-            }
-        }
-        catch (CryptographicException ex)
-        {
-            Logger.Warning(ex, "Settings decryption failed (tampered or corrupt) — resetting to defaults. Path: {Path}", SettingsFilePath);
-            Reset();
-        }
-        catch (JsonException ex)
-        {
-            Logger.Warning(ex, "Settings JSON is corrupt after decryption — resetting to defaults. Path: {Path}", SettingsFilePath);
-            Reset();
+            Logger.Information("No settings file found, creating defaults at {Path}", path);
         }
         catch (Exception ex)
         {
-            Logger.Error(ex, "Failed to load settings — resetting to defaults. Path: {Path}", SettingsFilePath);
-            Reset();
+            Logger.Error(ex, "Failed to load settings, resetting to defaults. Path: {Path}", path);
         }
+
+        var defaults = new AppSettings { Alerts = CreateDefaultAlerts(), SettingsVersion = 2 };
+        defaults.Save();
+        return defaults;
+    }
+
+    private static AppSettings Read(byte[] file)
+    {
+        AppSettings settings;
+        var needsSave = false;
+        try
+        {
+            settings = Parse(file);
+        }
+        catch (JsonException)
+        {
+            // Try JSON first: an encrypted file can start with any byte, including '{'.
+            settings = Parse(EncryptedSettingsImport.Decrypt(file, GetSettingsDirectory()));
+            needsSave = true;
+        }
+
+        settings.AlertVolume = Math.Clamp(settings.AlertVolume, 0, 100);
+        if (settings.SettingsVersion < 2)
+        {
+            settings.MigrateToAlerts();
+            needsSave = true;
+        }
+        foreach (var alert in settings.Alerts)
+            alert.Sound = SanitizeSoundPath(alert.Sound);
+
+        if (needsSave) settings.Save();
+        Logger.Information("Settings loaded: v{Version}, {AlertCount} alerts", settings.SettingsVersion, settings.Alerts.Count);
+        return settings;
+    }
+
+    // Reads through a stream because that overload accepts the byte order mark some editors add.
+    private static AppSettings Parse(byte[] json)
+    {
+        var settings = JsonSerializer.Deserialize(new MemoryStream(json), AppSettingsJsonContext.Default.AppSettings)
+                       ?? throw new JsonException("Settings file holds null");
+        settings.Alerts ??= [];
+        return settings;
     }
 
     public void Save()
@@ -180,11 +140,8 @@ public sealed class AppSettings
         {
             try
             {
-                var json = JsonSerializer.Serialize(this, AppSettingsJsonContext.Default.AppSettings);
-                var encrypted = SettingsEncryption.Encrypt(json, GetSettingsDirectory());
-
                 var tmpPath = SettingsFilePath + ".tmp";
-                File.WriteAllBytes(tmpPath, encrypted);
+                File.WriteAllText(tmpPath, JsonSerializer.Serialize(this, AppSettingsJsonContext.Default.AppSettings));
                 File.Move(tmpPath, SettingsFilePath, overwrite: true);
             }
             catch (Exception ex)
@@ -226,26 +183,21 @@ public sealed class AppSettings
         if (Alerts.Count == 0)
         {
             Alerts = CreateDefaultAlerts();
+            var (full, low) = (Alerts[0], Alerts[1]);
 
-            // Carry forward old settings into the default alerts
-            if (Alerts.Count >= 2)
-            {
-                var fullAlert = Alerts[0];
-                fullAlert.LowerBound = FullBatteryNotificationValue;
-                fullAlert.UpperBound = 100;
-                fullAlert.IsEnabled = FullBatteryNotification;
-                fullAlert.Sound = FullBatteryNotificationMusic;
+            full.LowerBound = FullBatteryNotificationValue ?? 96;
+            full.IsEnabled = FullBatteryNotification ?? true;
+            full.Sound = FullBatteryNotificationMusic;
 
-                var lowAlert = Alerts[1];
-                lowAlert.LowerBound = 0;
-                lowAlert.UpperBound = LowBatteryNotificationValue;
-                lowAlert.IsEnabled = LowBatteryNotification;
-                lowAlert.Sound = LowBatteryNotificationMusic;
-            }
+            low.UpperBound = LowBatteryNotificationValue ?? 25;
+            low.IsEnabled = LowBatteryNotification ?? true;
+            low.Sound = LowBatteryNotificationMusic;
         }
 
+        FullBatteryNotification = LowBatteryNotification = null;
+        FullBatteryNotificationValue = LowBatteryNotificationValue = null;
+        FullBatteryNotificationMusic = LowBatteryNotificationMusic = null;
         SettingsVersion = 2;
-        Save();
     }
 
     public static List<BatteryAlert> CreateDefaultAlerts() =>
@@ -271,31 +223,6 @@ public sealed class AppSettings
             FlashColor = "#E8574B"
         }
     ];
-
-    public void Reset()
-    {
-        FullBatteryNotification = true;
-        LowBatteryNotification = true;
-        FullBatteryNotificationValue = 96;
-        LowBatteryNotificationValue = 25;
-        FullBatteryNotificationMusic = "builtin:Harp";
-        LowBatteryNotificationMusic = "builtin:Klaxon";
-        StartMinimized = true;
-        WindowPositionX = null;
-        WindowPositionY = null;
-        ThemeMode = ThemeMode.System;
-        LaunchAtStartup = true;
-        AutoCheckForUpdates = true;
-        ScreenFlashEnabled = true;
-        AlertVolume = 100;
-        AcAlerts = true;
-        NotificationPosition = NotificationPosition.TopCenter;
-        Alerts = CreateDefaultAlerts();
-        SettingsVersion = 2;
-        // AppId intentionally preserved — unique per install
-
-        Save();
-    }
 }
 
 public enum ThemeMode
