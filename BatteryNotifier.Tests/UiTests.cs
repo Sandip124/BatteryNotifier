@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using BatteryNotifier.Avalonia.ViewModels;
 using BatteryNotifier.Avalonia.Views;
@@ -53,6 +54,26 @@ public class UiTests
         await UiDriver.Settle();
 
         Assert.Contains("Night", UiDriver.SettingsOnDisk().Alerts[2].Label, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public Task AlertCard_TakesTheChosenColor() => UiDriver.Run(async ui =>
+    {
+        await OpenSettings(ui);
+        var alert = Settings(ui).Alerts[0];
+        var row = ui.All<AlertRow>().First();
+        var purple = row.GetVisualDescendants().OfType<ListBoxItem>().Single(item => item.DataContext is FlashColorOption { Name: "Purple" });
+
+        Assert.True(ui.Click(purple));
+
+        var shown = ui.All<Border>().Where(border => ReferenceEquals(border.DataContext, alert)
+            && border.Background is ISolidColorBrush { Color: var color } && color == Color.Parse(alert.SelectedFlashColorOption.Hex));
+        Assert.Contains(shown, border => border.Bounds.Height > row.Bounds.Height);
+        Assert.Equal("Purple", alert.SelectedFlashColorOption.Name);
+        ui.SaveScreenshot("alerts");
+
+        alert.FlashColor = "not a color";
+        Assert.Equal("Green", alert.SelectedFlashColorOption.Name);
     });
 
     [Fact]

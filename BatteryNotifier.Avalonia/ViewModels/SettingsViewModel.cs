@@ -19,6 +19,7 @@ public sealed class SettingsViewModel : ReactiveObject, IDisposable
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("SettingsViewModel");
     private readonly AppSettings _settings = AppSettings.Instance;
     private readonly Debouncer _volumeSave = new();
+    private int _loggedVolume = AppSettings.Instance.AlertVolume;
     private bool _disposed;
 
     private const int MaxAlerts = 5;
@@ -74,6 +75,7 @@ public sealed class SettingsViewModel : ReactiveObject, IDisposable
         };
 
         _settings.Alerts.Add(alert);
+        Logger.Information("Alert '{Label}' ({Id}) added", alert.Label, alert.Id);
         Alerts.Add(CreateAlertRow(alert));
         SaveAlerts(rangeChanged: true);
         this.RaisePropertyChanged(nameof(CanAddAlert));
@@ -83,6 +85,7 @@ public sealed class SettingsViewModel : ReactiveObject, IDisposable
     {
         _settings.Alerts.RemoveAll(a => a.Id == row.Id);
         Alerts.Remove(row);
+        Logger.Information("Alert '{Label}' ({Id}) removed", row.Label, row.Id);
         row.Dispose();
         SaveAlerts(rangeChanged: true);
         this.RaisePropertyChanged(nameof(CanAddAlert));
@@ -107,6 +110,7 @@ public sealed class SettingsViewModel : ReactiveObject, IDisposable
 
     private void ApplyTheme(ThemeMode mode, ThemeVariant variant)
     {
+        if (_settings.ThemeMode != mode) LogChange(mode, nameof(ThemeMode));
         _settings.ThemeMode = mode;
         _settings.Save();
         this.RaisePropertyChanged(nameof(IsSystemTheme));
@@ -128,9 +132,18 @@ public sealed class SettingsViewModel : ReactiveObject, IDisposable
         _ => 1,
     };
 
-    private void SaveAndNotify([CallerMemberName] string? property = null)
+    private static void LogChange(object value, [CallerMemberName] string? setting = null) =>
+        Logger.Information("Setting {Setting} changed to {Value}", setting, value switch
+        {
+            true => "on",
+            false => "off",
+            _ => value,
+        });
+
+    private void SaveAndNotify(object value, [CallerMemberName] string? property = null)
     {
         _settings.Save();
+        LogChange(value, property);
         this.RaisePropertyChanged(property);
     }
 
@@ -141,7 +154,7 @@ public sealed class SettingsViewModel : ReactiveObject, IDisposable
         {
             if (_settings.LaunchAtStartup == value) return;
             _settings.LaunchAtStartup = value;
-            SaveAndNotify();
+            SaveAndNotify(value);
             StartupManager.SetStartup(value);
         }
     }
@@ -153,7 +166,7 @@ public sealed class SettingsViewModel : ReactiveObject, IDisposable
         {
             if (_settings.AutoCheckForUpdates == value) return;
             _settings.AutoCheckForUpdates = value;
-            SaveAndNotify();
+            SaveAndNotify(value);
         }
     }
 
@@ -164,7 +177,7 @@ public sealed class SettingsViewModel : ReactiveObject, IDisposable
         {
             if (_settings.ScreenFlashEnabled == value) return;
             _settings.ScreenFlashEnabled = value;
-            SaveAndNotify();
+            SaveAndNotify(value);
         }
     }
 
@@ -175,7 +188,7 @@ public sealed class SettingsViewModel : ReactiveObject, IDisposable
         {
             if (_settings.AcAlerts == value) return;
             _settings.AcAlerts = value;
-            SaveAndNotify();
+            SaveAndNotify(value);
         }
     }
 
@@ -186,10 +199,18 @@ public sealed class SettingsViewModel : ReactiveObject, IDisposable
         {
             if (_settings.AlertVolume == value) return;
             _settings.AlertVolume = value;
-            _volumeSave.Debounce(() => Dispatcher.UIThread.Post(_settings.Save), 400);
+            _volumeSave.Debounce(() => Dispatcher.UIThread.Post(SaveVolume), 400);
             this.RaisePropertyChanged();
             this.RaisePropertyChanged(nameof(AlertVolumeDisplay));
         }
+    }
+
+    private void SaveVolume()
+    {
+        _settings.Save();
+        if (_loggedVolume == AlertVolume) return;
+        _loggedVolume = AlertVolume;
+        LogChange(AlertVolumeDisplay, nameof(AlertVolume));
     }
 
     public string AlertVolumeDisplay => AlertVolume <= 0 ? "Muted" : $"{AlertVolume}%";
@@ -201,7 +222,7 @@ public sealed class SettingsViewModel : ReactiveObject, IDisposable
         {
             if (_settings.NotificationPosition == value) return;
             _settings.NotificationPosition = value;
-            SaveAndNotify();
+            SaveAndNotify(value);
         }
     }
 
@@ -214,6 +235,6 @@ public sealed class SettingsViewModel : ReactiveObject, IDisposable
             alert.Dispose();
         }
         _volumeSave.Dispose();
-        _settings.Save();
+        SaveVolume();
     }
 }

@@ -38,6 +38,7 @@ public sealed class NotificationService : IDisposable
             _pauseDuration = duration;
             _pending.Clear();
         }
+        Logger.Information("Notifications paused for {Duration}", duration?.ToString() ?? "as long as the user wants");
         PausedChanged?.Invoke(true);
     }
 
@@ -48,6 +49,7 @@ public sealed class NotificationService : IDisposable
             _paused = false;
             _pauseDuration = null;
         }
+        Logger.Information("Notifications resumed");
         PausedChanged?.Invoke(false);
     }
 

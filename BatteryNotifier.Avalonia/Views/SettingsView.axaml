@@ -302,11 +302,12 @@
                                         <DataTemplate>
                                             <Border Margin="0,4" CornerRadius="12"
                                                     ClipToBounds="True"
-                                                    BorderThickness="1"
-                                                    BorderBrush="{DynamicResource AppCardBorder}"
                                                     Background="{DynamicResource AppCardBackground}">
                                                 <Panel>
-                                                    <Border Padding="8">
+                                                    <Border Background="{Binding AccentBrush}" Opacity="0.12" />
+                                                    <Border BorderBrush="{Binding AccentBrush}" Opacity="0.45"
+                                                            BorderThickness="1" CornerRadius="12" />
+                                                    <Border Padding="9">
                                                         <components:AlertRow />
                                                     </Border>
                                                 </Panel>

@@ -86,6 +86,7 @@ public sealed class AlertRowViewModel : ReactiveObject, IDisposable
                 if (AppSettings.Instance.ScreenFlashEnabled)
                     FlashSequenceLibrary.Instance.EnsureGenerated(result.SettingsValue);
                 UpdateSoundDisplayName();
+                Logger.Information("Alert '{Label}' ({Id}) sound changed to {Sound}", _label, _alert.Id, SoundDisplayName);
                 _onChanged(false);
             }
         });
@@ -99,6 +100,9 @@ public sealed class AlertRowViewModel : ReactiveObject, IDisposable
     private void SyncAndSave()
     {
         var rangeChanged = _alert.LowerBound != _lowerBound || _alert.UpperBound != _upperBound;
+
+        if (_alert.Label != _label)
+            Logger.Information("Alert '{OldLabel}' ({Id}) renamed to '{Label}'", _alert.Label, _alert.Id, _label);
 
         _alert.Label = _label;
         _alert.LowerBound = _lowerBound;
@@ -156,6 +160,7 @@ public sealed class AlertRowViewModel : ReactiveObject, IDisposable
         {
             if (_isEnabled == value) return;
             this.RaiseAndSetIfChanged(ref _isEnabled, value);
+            Logger.Information("Alert '{Label}' ({Id}) turned {State}", _label, _alert.Id, value ? "on" : "off");
             SyncAndSave();
         }
     }
@@ -167,40 +172,32 @@ public sealed class AlertRowViewModel : ReactiveObject, IDisposable
         {
             if (_flashColor == value) return;
             this.RaiseAndSetIfChanged(ref _flashColor, value);
+            Logger.Information("Alert '{Label}' ({Id}) color changed to {Color}", _label, _alert.Id, SelectedFlashColorOption.Name);
             this.RaisePropertyChanged(nameof(SelectedFlashColorOption));
             RaiseAccentChanged();
             SyncAndSave();
         }
     }
 
-    public Color AccentColorValue
+    private Color AccentColor
     {
         get
         {
-            if (!string.IsNullOrEmpty(_flashColor))
-            {
-                return Color.Parse(_flashColor);
-            }
-
-            return _alert.Tone switch
-            {
-                AlertTone.Full => AlertAccent.Green,
-                AlertTone.Low => AlertAccent.Red,
-                _ => Color.Parse("#8A8A8A"),
-            };
+            if (Color.TryParse(_flashColor, out var chosen)) return chosen;
+            return _alert.Tone == AlertTone.Low ? AlertAccent.Amber : AlertAccent.Green;
         }
     }
-    
+
+    public IBrush AccentBrush => new SolidColorBrush(AccentColor);
+
     private void RaiseAccentChanged()
     {
-        this.RaisePropertyChanged(nameof(AccentColorValue));
+        this.RaisePropertyChanged(nameof(AccentBrush));
     }
 
     public FlashColorOption SelectedFlashColorOption
     {
-        get => FlashColorOptions.FirstOrDefault(o =>
-            string.Equals(o.Hex, _flashColor, StringComparison.OrdinalIgnoreCase))
-            ?? FlashColorOptions[0];
+        get => FlashColorOptions.FirstOrDefault(o => o.Color == AccentColor) ?? FlashColorOptions[0];
         set => FlashColor = value.Hex;
     }
 
@@ -278,17 +275,19 @@ public sealed class AlertRowViewModel : ReactiveObject, IDisposable
 public sealed class FlashColorOption
 {
     public string Name { get; }
-    public string? Hex { get; }
+    public string Hex { get; }
+    public Color Color { get; }
     public IBrush PreviewBrush { get; }
 
-    public FlashColorOption(string name, string? hex)
+    public FlashColorOption(string name, string hex)
     {
         Name = name;
         Hex = hex;
-        PreviewBrush = new SolidColorBrush(hex != null ? Color.Parse(hex) : Colors.Transparent);
+        Color = Color.Parse(hex);
+        PreviewBrush = new SolidColorBrush(Color);
     }
 
     public override bool Equals(object? obj) => obj is FlashColorOption o &&
         string.Equals(Hex, o.Hex, StringComparison.OrdinalIgnoreCase);
-    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Hex ?? "");
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Hex);
 }

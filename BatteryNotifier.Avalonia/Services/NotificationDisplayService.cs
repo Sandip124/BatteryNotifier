@@ -172,10 +172,7 @@ public sealed class NotificationDisplayService
 
     private static Color DetermineColor(BatteryAlert? alert, int level)
     {
-        if (alert?.FlashColor is { } hex && !string.IsNullOrEmpty(hex))
-        {
-            return Color.Parse(hex);
-        }
+        if (Color.TryParse(alert?.FlashColor, out var chosen)) return chosen;
 
         return alert?.Tone switch
         {
