@@ -20,7 +20,8 @@ public partial class NotificationCard : Window
     private const int SlideOffsetPx = 12;            // distance the card slides toward its edge
 
     private static readonly TimeSpan AnimOutDuration = TimeSpan.FromMilliseconds(300);
-    private static readonly TimeSpan ProgressTickInterval = TimeSpan.FromMilliseconds(30);
+    // The bar moves about 23 pixels a second on a 2x display, so this is one pixel per tick.
+    private static readonly TimeSpan ProgressTickInterval = TimeSpan.FromMilliseconds(50);
     // Ignore clicks right after the card appears so an in-flight click doesn't dismiss it unseen.
     private static readonly TimeSpan ClickSettleDelay = TimeSpan.FromMilliseconds(450);
     private const double HoverHighlightOpacity = 0.05;

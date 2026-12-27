@@ -213,7 +213,7 @@ public sealed class NotificationDisplayService
             foreach (var overlay in _flashOverlays)
             {
                 overlay.Show();                                  // no-op if already shown; reuses the pooled window
-                _ = overlay.FlashAsync(color, durationMs, sequence); // null sequence → default pulse
+                overlay.Flash(color, durationMs, sequence);      // null sequence → default pulse
             }
         }
         catch (Exception ex)

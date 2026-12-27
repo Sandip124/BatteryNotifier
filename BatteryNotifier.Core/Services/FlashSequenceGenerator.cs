@@ -34,17 +34,10 @@ public static class FlashSequenceGenerator
                 return null;
 
             if (path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
-            {
-                var (samples, sampleRate) = AudioDecode.ReadWavMono(path);
-                return samples.Length == 0 ? null : BuildSequence(samples, sampleRate);
-            }
+                return BuildSequence(AudioDecode.ReadWavMono(path, out var wavRate), wavRate);
 
             if (path.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase))
-            {
-                // Cap matches the envelope's own length cap — no point decoding audio it'll discard.
-                var (samples, sampleRate) = AudioDecode.ReadMp3Mono(path, MaxFrames * FrameIntervalMs);
-                return samples.Length == 0 ? null : BuildSequence(samples, sampleRate);
-            }
+                return BuildSequence(AudioDecode.ReadMp3Mono(path, out var mp3Rate), mp3Rate);
 
             var tempWav = DecodeToWav(path);
             if (tempWav == null)
@@ -52,8 +45,7 @@ public static class FlashSequenceGenerator
 
             try
             {
-                var (samples, sampleRate) = AudioDecode.ReadWavMono(tempWav);
-                return samples.Length == 0 ? null : BuildSequence(samples, sampleRate);
+                return BuildSequence(AudioDecode.ReadWavMono(tempWav, out var rate), rate);
             }
             finally
             {
@@ -126,25 +118,24 @@ public static class FlashSequenceGenerator
 
     // ── Envelope: RMS windows → peak-pool to frames → smooth → normalize ──
 
-    private static FlashSequence? BuildSequence(float[] samples, int sampleRate)
+    private static FlashSequence? BuildSequence(IEnumerable<float> samples, int sampleRate)
     {
         int window = Math.Max(1, sampleRate * WindowMs / 1000);
 
-        // 1) RMS energy per short window.
+        // 1) RMS energy per short window. Nothing past MaxFrames is decoded.
         var rms = new List<double>();
-        for (int start = 0; start < samples.Length; start += window)
+        foreach (var chunk in samples.Chunk(window).Take(MaxFrames * WindowsPerFrame))
         {
-            int end = Math.Min(start + window, samples.Length);
             double sum = 0;
-            for (int i = start; i < end; i++)
-                sum += (double)samples[i] * samples[i];
-            rms.Add(Math.Sqrt(sum / Math.Max(1, end - start)));
+            foreach (var sample in chunk)
+                sum += (double)sample * sample;
+            rms.Add(Math.Sqrt(sum / chunk.Length));
         }
         if (rms.Count == 0) return null;
 
         // 2) Peak-pool windows into output frames (keeps beats from being averaged away).
         var frames = new List<double>();
-        for (int i = 0; i < rms.Count && frames.Count < MaxFrames; i += WindowsPerFrame)
+        for (int i = 0; i < rms.Count; i += WindowsPerFrame)
         {
             double peak = 0;
             for (int j = i; j < Math.Min(i + WindowsPerFrame, rms.Count); j++)

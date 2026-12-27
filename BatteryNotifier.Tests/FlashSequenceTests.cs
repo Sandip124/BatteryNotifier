@@ -24,6 +24,20 @@ public class FlashSequenceTests
         Assert.True(seq.FrameIntervalMs >= 1);
     }
 
+    [Theory]
+    [InlineData(0, 0.0)]
+    [InlineData(50, 0.5)]    // halfway to the second sample
+    [InlineData(100, 1.0)]
+    [InlineData(200, 0.4)]   // last sample
+    [InlineData(300, 0.2)]   // halfway through the gap
+    [InlineData(450, 0.5)]   // second loop
+    public void IntensityAt_InterpolatesFadesOverTheGapAndLoops(double ms, double expected)
+    {
+        var seq = new FlashSequence(100, [0.0, 1.0, 0.4]);
+
+        Assert.Equal(expected, seq.IntensityAt(ms, loopGapMs: 200), precision: 6);
+    }
+
     [Fact]
     public void Generate_BuiltInTone_ProducesSmoothNormalizedEnvelope()
     {

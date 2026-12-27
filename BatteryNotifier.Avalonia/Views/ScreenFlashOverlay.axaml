@@ -11,7 +11,5 @@
         Focusable="False"
         ShowActivated="False">
 
-    <controls:EdgeGlowRenderer x:Name="GlowControl"
-                                GlowThickness="60"
-                                Opacity="0" />
+    <controls:EdgeGlowRenderer x:Name="GlowControl" />
 </Window>

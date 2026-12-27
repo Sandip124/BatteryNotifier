@@ -26,4 +26,19 @@ public sealed class FlashSequence
             clamped[i] = Math.Clamp(intensities[i], 0.0, 1.0);
         Intensities = clamped;
     }
+
+    /// <summary>
+    /// Intensity at a moment of playback, interpolated between samples. After the last sample it
+    /// falls to 0 over <paramref name="loopGapMs"/>, then the sequence starts again.
+    /// </summary>
+    public double IntensityAt(double ms, int loopGapMs)
+    {
+        ms %= DurationMs + loopGapMs;
+        if (ms > DurationMs)
+            return Intensities[^1] * (1 - (ms - DurationMs) / loopGapMs);
+
+        var position = ms / FrameIntervalMs;
+        var i = Math.Min((int)position, Intensities.Count - 2);
+        return Intensities[i] + (Intensities[i + 1] - Intensities[i]) * (position - i);
+    }
 }
