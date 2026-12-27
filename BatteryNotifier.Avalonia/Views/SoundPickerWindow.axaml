@@ -43,7 +43,7 @@
         <Border Grid.Row="1" Padding="12,6,12,4">
             <TextBox x:Name="SearchBox"
                      Text="{Binding SearchText, Mode=TwoWay}"
-                     PlaceholderText="Search sounds..."
+                     PlaceholderText="Search sounds"
                      FontSize="12"
                      Padding="8,6"
                      CornerRadius="8" />
@@ -51,7 +51,7 @@
 
         <StackPanel Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center"
                     Spacing="8" IsVisible="{Binding HasNoResults}">
-            <TextBlock Text="Sound not found." FontSize="13" FontWeight="SemiBold"
+            <TextBlock Text="No matching sound" FontSize="13" FontWeight="SemiBold"
                        HorizontalAlignment="Center"
                        Foreground="{DynamicResource AppSubtleText}" />
         </StackPanel>
@@ -75,7 +75,7 @@
                                                 HorizontalAlignment="Stretch"
                                                 HorizontalContentAlignment="Stretch"
                                                 Padding="0"
-                                                Margin="0,1"
+                                                Margin="0,2"
                                                 CornerRadius="8"
                                                 Cursor="Hand"
                                                 Background="{DynamicResource AppSoundItemBg}"
@@ -87,7 +87,7 @@
                                                 </Style>
                                             </Button.Styles>
                                             <Panel>
-                                                <Border Background="{DynamicResource AppHoverBackground}"
+                                                <Border Background="{DynamicResource AppSelectBoxHoverBg}"
                                                         CornerRadius="8"
                                                         IsVisible="{Binding IsSelected}" />
 
@@ -110,22 +110,18 @@
                                                                TextTrimming="CharacterEllipsis"
                                                                ToolTip.Tip="{Binding DisplayName}" />
 
-                                                    <Border Grid.Column="2"
-                                                            IsVisible="{Binding IsCurrent}"
-                                                            Background="{DynamicResource AppAccentBackground}"
-                                                            CornerRadius="8" Padding="6,2" Margin="4,0"
-                                                            VerticalAlignment="Center">
-                                                        <TextBlock Text="Selected"
-                                                                   FontSize="10" FontWeight="SemiBold"
-                                                                   Foreground="White" />
-                                                    </Border>
+                                                    <TextBlock Grid.Column="2"
+                                                               IsVisible="{Binding IsCurrent}"
+                                                               Text="Current" FontSize="11"
+                                                               Foreground="{DynamicResource AppSubtleText}"
+                                                               Margin="4,0" VerticalAlignment="Center" />
 
                                                     <Button Grid.Column="3"
                                                             x:Name="PreviewButton"
                                                             IsVisible="{Binding HasSound}"
                                                             Background="Transparent"
                                                             BorderThickness="0"
-                                                            Padding="5" Margin="2,0"
+                                                            Padding="6" Margin="2,0"
                                                             Cursor="Hand"
                                                             ToolTip.Tip="Preview"
                                                             Click="OnPreviewToggleClick">
@@ -177,7 +173,7 @@
                         FontSize="12" Padding="10,6" CornerRadius="8"
                         HorizontalAlignment="Left"
                         ToolTip.Tip="Import a sound file into your library">
-                    <StackPanel Orientation="Horizontal" Spacing="5">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
                         <PathIcon Data="{StaticResource Icon.FolderOpen}"
                                   Width="13" Height="13" VerticalAlignment="Center" />
                         <TextBlock Text="Import" VerticalAlignment="Center" />

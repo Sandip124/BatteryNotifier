@@ -27,7 +27,7 @@
 
         <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center" Margin="0,2,0,0">
             <TextBlock Grid.Column="0" Text="{Binding Label}"
-                       FontSize="14" FontWeight="SemiBold"
+                       FontSize="15" FontWeight="SemiBold"
                        Padding="0,2"
                        VerticalAlignment="Center"
                        IsVisible="{Binding IsDefault}" />
@@ -36,7 +36,7 @@
                   VerticalAlignment="Center" Margin="0,0,10,0"
                   IsVisible="{Binding ShowLabelDisplay}">
                 <TextBlock Grid.Column="0" Text="{Binding Label}"
-                           FontSize="14" FontWeight="SemiBold"
+                           FontSize="15" FontWeight="SemiBold"
                            Padding="0,2" MaxWidth="190"
                            VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis" />
@@ -55,7 +55,7 @@
                   VerticalAlignment="Center" Margin="0,0,10,0"
                   IsVisible="{Binding ShowLabelEditor}">
                 <TextBox x:Name="LabelEditBox" Grid.Column="0" Text="{Binding Label}"
-                         FontSize="14" FontWeight="SemiBold"
+                         FontSize="15" FontWeight="SemiBold"
                          BorderThickness="0" Padding="2,2"
                          Background="Transparent"
                          Width="190"
@@ -91,7 +91,7 @@
         <StackPanel Spacing="4">
             <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0" VerticalAlignment="Center"
-                           FontSize="12" Foreground="{DynamicResource AppSubtleText}">Battery Range</TextBlock>
+                           FontSize="12" Foreground="{DynamicResource AppSubtleText}">Battery range</TextBlock>
                 <TextBlock Grid.Column="1" VerticalAlignment="Center"
                            FontSize="12" FontWeight="SemiBold"
                            Foreground="{DynamicResource AppForeground}">
@@ -136,7 +136,7 @@
                                   VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1"
                                    Text="{Binding SoundDisplayName}"
-                                   FontSize="11.5"
+                                   FontSize="12"
                                    VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis" />
                         <PathIcon Grid.Column="2"
@@ -149,7 +149,7 @@
             </StackPanel>
 
             <StackPanel Grid.Column="2" Spacing="4">
-                <TextBlock FontSize="12" Foreground="{DynamicResource AppSubtleText}">Flash Color</TextBlock>
+                <TextBlock FontSize="12" Foreground="{DynamicResource AppSubtleText}">Flash color</TextBlock>
                 <ListBox ItemsSource="{x:Static vm:AlertRowViewModel.FlashColorOptions}"
                          SelectedItem="{Binding SelectedFlashColorOption}"
                          MinHeight="32" VerticalAlignment="Center"
@@ -171,7 +171,7 @@
                     </ListBox.Styles>
                     <ListBox.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" Spacing="7" />
+                            <StackPanel Orientation="Horizontal" Spacing="6" />
                         </ItemsPanelTemplate>
                     </ListBox.ItemsPanel>
                     <ListBox.ItemTemplate>
@@ -199,7 +199,7 @@
         <Button Command="{Binding PreviewCommand}"
                 HorizontalAlignment="Stretch"
                 HorizontalContentAlignment="Center"
-                Padding="10,7" CornerRadius="8"
+                Padding="10,8" CornerRadius="8"
                 BorderThickness="0"
                 Cursor="Hand"
                 Background="{DynamicResource AppHoverBackground}">

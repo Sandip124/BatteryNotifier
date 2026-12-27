@@ -77,8 +77,7 @@ public sealed class HealthDashboardViewModel : ReactiveObject, IDisposable
         UpdateDisplayValues(cached);
         UpdateStatusValues(cached);
 
-        this.RaisePropertyChanged(nameof(HealthColor));
-        this.RaisePropertyChanged(nameof(TemperatureColor));
+        this.RaisePropertyChanged(nameof(HasTemperature));
         this.RaisePropertyChanged(nameof(TemperatureStatusText));
         this.RaisePropertyChanged(nameof(LastUpdatedDisplay));
     }
@@ -214,9 +213,15 @@ public sealed class HealthDashboardViewModel : ReactiveObject, IDisposable
         private set => this.RaiseAndSetIfChanged(ref field, value);
     } = "...";
 
-    public string HealthColor => HealthColors.ForHealth(HealthStatus);
-    public string TemperatureColor => HealthColors.ForTemperature(TemperatureStatus);
-    public string TemperatureStatusText => HealthColors.TemperatureText(TemperatureStatus);
+    public bool HasTemperature => TemperatureStatus != MetricStatus.Unavailable;
+
+    public string TemperatureStatusText => TemperatureStatus switch
+    {
+        MetricStatus.Good => "Normal",
+        MetricStatus.Fair => "Warm",
+        MetricStatus.Poor => "Too hot",
+        _ => string.Empty
+    };
 
     public MetricStatus HealthStatus
     {

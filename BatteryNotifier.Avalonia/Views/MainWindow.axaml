@@ -3,6 +3,7 @@
         xmlns:vm="using:BatteryNotifier.Avalonia.ViewModels"
         xmlns:controls="using:BatteryNotifier.Avalonia.Controls"
         xmlns:components="clr-namespace:BatteryNotifier.Avalonia.Views.Components"
+        xmlns:models="clr-namespace:BatteryNotifier.Core.Models;assembly=BatteryNotifier.Core"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d" d:DesignWidth="400" d:DesignHeight="510"
@@ -28,7 +29,7 @@
 
         <Grid RowDefinitions="Auto,*">
 
-            <Border Grid.Row="0" Padding="12,10" Name="TitleBar"  CornerRadius="12"
+            <Border Grid.Row="0" Padding="12,10" Name="TitleBar" CornerRadius="8"
                     ZIndex="1"
                     Background="{DynamicResource AppHeaderBackground}"
                     PointerPressed="TitleBar_PointerPressed">
@@ -40,7 +41,7 @@
                            ToolTip.Tip="About BatteryNotifier"
                            PointerPressed="Logo_PointerPressed" />
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-                        <TextBlock FontSize="14" FontWeight="SemiBold"
+                        <TextBlock FontSize="15" FontWeight="SemiBold"
                                    Foreground="{DynamicResource AppForeground}">BatteryNotifier</TextBlock>
                         <TextBlock FontSize="11" VerticalAlignment="Center"
                                    Foreground="{DynamicResource AppSubtleText}"
@@ -63,7 +64,7 @@
                                 Width="200" Height="110"
                                 Percentage="{Binding BatteryPercentage}"
                                 IsCharging="{Binding IsCharging}" />
-                            <TextBlock TextAlignment="Center" FontSize="40" FontWeight="Bold"
+                            <TextBlock TextAlignment="Center" FontSize="40" FontWeight="SemiBold"
                                        Margin="0,12,0,0"
                                        Text="{Binding BatteryPercentage, StringFormat='{}{0:F0}%'}" />
 
@@ -72,14 +73,14 @@
                                         IsVisible="{Binding IsCharging}">
                                 <PathIcon Data="{StaticResource Icon.LightningFill}"
                                           VerticalAlignment="Center"
-                                          Foreground="#4CAF50"
+                                          Foreground="{DynamicResource AppPositiveForeground}"
                                           Width="13" Height="13" />
-                                <TextBlock Margin="3,0,0,0" VerticalAlignment="Center"
-                                           FontSize="14" FontWeight="SemiBold"
-                                           Foreground="#4CAF50" Text="{Binding BatteryStatus}" />
+                                <TextBlock Margin="4,0,0,0" VerticalAlignment="Center"
+                                           FontSize="15" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource AppPositiveForeground}" Text="{Binding BatteryStatus}" />
                             </StackPanel>
 
-                            <TextBlock TextAlignment="Center" FontSize="14"
+                            <TextBlock TextAlignment="Center" FontSize="15"
                                        Margin="0,2,0,0"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource AppForeground}"
@@ -88,27 +89,30 @@
 
                             <TextBlock TextAlignment="Center"
                                        Margin="0,4,0,0"
-                                       FontSize="11.5"
-                                       Opacity="0.5"
-                                       Foreground="{DynamicResource AppForeground}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource AppSubtleText}"
                                        IsVisible="{Binding StatusLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                        Text="{Binding StatusLine}" />
 
                             <Border HorizontalAlignment="Center"
                                     Margin="0,10,0,0"
-                                    Padding="10,5"
+                                    Padding="10,6"
                                     CornerRadius="12"
                                     Background="{DynamicResource AppCardBackground}"
                                     BorderBrush="{DynamicResource AppCardBorder}"
                                     BorderThickness="1"
                                     Cursor="Hand"
                                     PointerPressed="HealthBar_PointerPressed">
-                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
                                     <PathIcon Data="{Binding HealthIcon}"
-                                              Foreground="{Binding HealthAccentColor}"
+                                              Classes.good="{Binding HealthStatus, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:MetricStatus.Good}}"
+                                              Classes.fair="{Binding HealthStatus, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:MetricStatus.Fair}}"
+                                              Classes.poor="{Binding HealthStatus, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:MetricStatus.Poor}}"
                                               Width="10" Height="10" VerticalAlignment="Center" />
                                     <TextBlock FontSize="11" FontWeight="Medium"
-                                               Foreground="{Binding HealthAccentColor}"
+                                               Classes.good="{Binding HealthStatus, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:MetricStatus.Good}}"
+                                               Classes.fair="{Binding HealthStatus, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:MetricStatus.Fair}}"
+                                               Classes.poor="{Binding HealthStatus, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:MetricStatus.Poor}}"
                                                VerticalAlignment="Center"
                                                Text="{Binding HealthSummary}" />
                                 </StackPanel>
@@ -117,7 +121,7 @@
 
                         <Border Grid.Row="1"
                                 IsVisible="{Binding IsDndActive}"
-                                CornerRadius="8" Padding="10,7"
+                                CornerRadius="8" Padding="10,8"
                                 Margin="0,0,0,6"
                                 Background="#2E1976D2">
                             <Grid ColumnDefinitions="Auto,8,*">
@@ -128,7 +132,7 @@
                                           VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="2"
                                            Text="{Binding DndMessage}"
-                                           FontSize="11.5"
+                                           FontSize="12"
                                            Foreground="{DynamicResource AppAccentForeground}"
                                            TextWrapping="Wrap"
                                            VerticalAlignment="Center" />
@@ -137,7 +141,7 @@
 
                         <Border Grid.Row="1"
                                 IsVisible="{Binding ShowPausedBanner}"
-                                CornerRadius="8" Padding="10,7"
+                                CornerRadius="8" Padding="10,8"
                                 Margin="0,40,0,0"
                                 Background="{DynamicResource AppWarningBackground}">
                             <Grid ColumnDefinitions="Auto,8,*,8,Auto">
@@ -148,13 +152,13 @@
                                           VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="2"
                                            Text="{Binding PausedBannerText}"
-                                           FontSize="11.5"
+                                           FontSize="12"
                                            Foreground="{DynamicResource AppWarningForeground}"
                                            VerticalAlignment="Center" />
                                 <Button Grid.Column="4"
                                         Command="{Binding ResumeNotificationsCommand}"
                                         Theme="{StaticResource PrimaryButton}"
-                                        Padding="12,6" CornerRadius="6" FontSize="11"
+                                        Padding="12,6" CornerRadius="8" FontSize="11"
                                         VerticalAlignment="Center"
                                         ToolTip.Tip="Resume notifications">
                                     <TextBlock Text="Resume" Foreground="{DynamicResource AppWarningForeground}" FontWeight="SemiBold" />
@@ -165,7 +169,7 @@
                         <StackPanel Grid.Row="2" Margin="0,6,0,0" Spacing="6"
                                     IsVisible="{Binding !IsNotificationsPaused}">
                             <TextBlock Margin="4,0,0,0" FontSize="12" FontWeight="Normal"
-                                       Foreground="{DynamicResource AppSubtleText}">PAUSE NOTIFICATION FOR</TextBlock>
+                                       Foreground="{DynamicResource AppSubtleText}">Pause notifications for</TextBlock>
 
                             <Border CornerRadius="12" BorderThickness="0" ClipToBounds="True"
                                     BorderBrush="{DynamicResource AppCardBorder}"
@@ -194,7 +198,7 @@
                                                   VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="1"
                                                    Text="Choose duration"
-                                                   FontSize="11.5"
+                                                   FontSize="12"
                                                    VerticalAlignment="Center" />
                                         <PathIcon Grid.Column="2"
                                                   Data="{StaticResource Icon.CaretUpDown}"
@@ -234,10 +238,10 @@
                     <Setter Property="Background" Value="#1976D2" />
                 </Style>
                 <Style Selector="Border#InlineNotificationBar.Success">
-                    <Setter Property="Background" Value="#388E3C" />
+                    <Setter Property="Background" Value="#2E7D32" />
                 </Style>
                 <Style Selector="Border#InlineNotificationBar.Warning">
-                    <Setter Property="Background" Value="#F57A00" />
+                    <Setter Property="Background" Value="#B45309" />
                 </Style>
                 <Style Selector="Border#InlineNotificationBar.Error">
                     <Setter Property="Background" Value="#D32F2F" />
@@ -245,7 +249,7 @@
             </Border.Styles>
             <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0" Text="{Binding InlineNotificationMessage}"
-                           Foreground="White" FontSize="12.5"
+                           Foreground="White" FontSize="13"
                            VerticalAlignment="Center"
                            TextWrapping="Wrap" />
                 <Button Grid.Column="1" Command="{Binding DismissInlineNotificationCommand}"

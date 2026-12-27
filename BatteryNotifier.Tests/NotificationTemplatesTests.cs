@@ -34,6 +34,24 @@ public class NotificationTemplatesTests
         Assert.False(string.IsNullOrWhiteSpace(message));
     }
 
+    [Theory]
+    [InlineData(5)]
+    [InlineData(15)]
+    [InlineData(30)]
+    [InlineData(85)]
+    [InlineData(98)]
+    [InlineData(100)]
+    public void Messages_StayCalm(int level)
+    {
+        var messages = from escalation in Enumerable.Range(0, 4)
+                       from _ in Enumerable.Range(0, 20)
+                       select level < 50
+                           ? NotificationTemplates.GetLowBatteryMessage(level, escalation)
+                           : NotificationTemplates.GetFullBatteryMessage(level, escalation);
+
+        Assert.All(messages, message => Assert.DoesNotContain("!", message, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void GetLowBatteryMessage_CriticalLevel_HasUrgentTone()
     {

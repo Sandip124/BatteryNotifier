@@ -37,7 +37,7 @@
                         Opacity="0.4"
                         Margin="0,4,0,4" />
 
-                <TextBlock FontSize="16" FontWeight="SemiBold">Pause Notification For</TextBlock>
+                <TextBlock FontSize="15" FontWeight="SemiBold">Pause notifications for</TextBlock>
 
                 <ItemsControl ItemsSource="{Binding PauseOptions}">
                     <ItemsControl.ItemsPanel>
@@ -50,7 +50,7 @@
                             <Button Content="{Binding Label}"
                                     HorizontalAlignment="Stretch"
                                     HorizontalContentAlignment="Left"
-                                    Padding="12,10" FontSize="13.5"
+                                    Padding="12,10" FontSize="13"
                                     CornerRadius="8"
                                     Background="{DynamicResource AppSheetItemBg}"
                                     Tag="{Binding}"

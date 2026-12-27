@@ -20,6 +20,15 @@
             <Setter Property="ClipToBounds" Value="True" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
+        <Style Selector=":is(Control).good">
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource AppPositiveForeground}" />
+        </Style>
+        <Style Selector=":is(Control).fair">
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource AppWarningForeground}" />
+        </Style>
+        <Style Selector=":is(Control).poor">
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource AppNegativeForeground}" />
+        </Style>
     </Application.Styles>
 
     <Application.Resources>
@@ -47,6 +56,8 @@
                     <SolidColorBrush x:Key="AppAccentForeground" Color="{DynamicResource SystemAccentColorLight1}" />
                     <SolidColorBrush x:Key="AppAccentBackground" Color="{DynamicResource SystemAccentColor}" />
                     <SolidColorBrush x:Key="AppHeaderBackground" Color="#B0161616" />
+                    <SolidColorBrush x:Key="AppPositiveForeground" Color="#66BB6A" />
+                    <SolidColorBrush x:Key="AppNegativeForeground" Color="#EF7070" />
                     <SolidColorBrush x:Key="AppWarningForeground" Color="#FF9800" />
                     <SolidColorBrush x:Key="AppWarningBackground" Color="#2EFF9800" />
 
@@ -86,6 +97,8 @@
                     <SolidColorBrush x:Key="AppAccentForeground" Color="{DynamicResource SystemAccentColorLight1}" />
                     <SolidColorBrush x:Key="AppAccentBackground" Color="{DynamicResource SystemAccentColor}" />
                     <SolidColorBrush x:Key="AppHeaderBackground" Color="#B0161616" />
+                    <SolidColorBrush x:Key="AppPositiveForeground" Color="#66BB6A" />
+                    <SolidColorBrush x:Key="AppNegativeForeground" Color="#EF7070" />
                     <SolidColorBrush x:Key="AppWarningForeground" Color="#FF9800" />
                     <SolidColorBrush x:Key="AppWarningBackground" Color="#2EFF9800" />
 
@@ -125,6 +138,8 @@
                     <SolidColorBrush x:Key="AppAccentForeground" Color="{DynamicResource SystemAccentColorDark1}" />
                     <SolidColorBrush x:Key="AppAccentBackground" Color="{DynamicResource SystemAccentColor}" />
                     <SolidColorBrush x:Key="AppHeaderBackground" Color="#B0F0F0F0" />
+                    <SolidColorBrush x:Key="AppPositiveForeground" Color="#2E7D32" />
+                    <SolidColorBrush x:Key="AppNegativeForeground" Color="#C62828" />
                     <SolidColorBrush x:Key="AppWarningForeground" Color="#9A5300" />
                     <SolidColorBrush x:Key="AppWarningBackground" Color="#FFF3E0" />
 

@@ -10,7 +10,7 @@ public static class TimeFormat
 
     public static string Ago(TimeSpan elapsed)
     {
-        if (elapsed.TotalSeconds < 10) return "Just now";
+        if (elapsed.TotalSeconds < 10) return "just now";
         if (elapsed.TotalMinutes < 1) return $"{(int)elapsed.TotalSeconds}s ago";
         return $"{(int)elapsed.TotalMinutes}m ago";
     }

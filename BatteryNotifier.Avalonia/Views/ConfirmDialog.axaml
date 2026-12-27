@@ -24,19 +24,19 @@
                        FontSize="15" FontWeight="SemiBold"
                        Foreground="{DynamicResource AppForeground}" />
             <TextBlock Name="MessageText"
-                       FontSize="12.5" TextWrapping="Wrap"
+                       FontSize="13" TextWrapping="Wrap"
                        Foreground="{DynamicResource AppSubtleText}" />
 
             <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,6,0,0">
                 <Button Grid.Column="1"
                         Theme="{StaticResource SecondaryButton}"
                         Content="Cancel"
-                        FontSize="12" Padding="14,6" CornerRadius="6"
+                        FontSize="12" Padding="14,6" CornerRadius="8"
                         Margin="0,0,8,0"
                         Click="OnCancel" />
                 <Button Grid.Column="2" Name="ConfirmButton"
                         Content="Remove"
-                        FontSize="12" Padding="14,6" CornerRadius="6"
+                        FontSize="12" Padding="14,6" CornerRadius="8"
                         Background="#D32F2F" Foreground="White"
                         BorderThickness="0" Cursor="Hand"
                         Click="OnConfirm">

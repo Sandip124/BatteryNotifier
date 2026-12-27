@@ -176,7 +176,7 @@ public sealed class BatteryMonitorService : IDisposable
 
         if (currentStatus.BatteryChargeStatus is BatteryChargeStatus.NoSystemBattery or BatteryChargeStatus.Unknown)
         {
-            UpdateBatteryManagerStore(currentStatus, Percent(currentStatus));
+            UpdateBatteryManagerStore(currentStatus);
             return;
         }
 
@@ -186,7 +186,7 @@ public sealed class BatteryMonitorService : IDisposable
             change = EvaluateBatteryChange(_lastPowerStatus, currentStatus, forceCheck);
         }
 
-        UpdateBatteryManagerStore(currentStatus, change.CurrentLevel);
+        UpdateBatteryManagerStore(currentStatus);
 
         if (change.ShouldUpdateUI)
         {
@@ -281,7 +281,7 @@ public sealed class BatteryMonitorService : IDisposable
 
     private static int Percent(BatteryInfo status) => (int)(status.BatteryLifePercent * 100);
 
-    private static void UpdateBatteryManagerStore(BatteryInfo currentStatus, int currentLevel)
+    private static void UpdateBatteryManagerStore(BatteryInfo currentStatus)
     {
         var chargeStatus = currentStatus.BatteryChargeStatus;
         bool isPluggedIn = currentStatus.PowerLineStatus == BatteryPowerLineStatus.Online &&
@@ -289,7 +289,6 @@ public sealed class BatteryMonitorService : IDisposable
 
         var store = BatteryManagerStore.Instance;
         store.SetChargingState(chargeStatus == BatteryChargeStatus.Charging, isPluggedIn);
-        store.SetBatteryState(currentLevel);
         store.SetBatteryLife(currentStatus.BatteryLifeRemaining);
         store.SetBatteryLifePercentage(Math.Round(currentStatus.BatteryLifePercent * 100, 0));
         store.SetHasNoBattery(chargeStatus == BatteryChargeStatus.NoSystemBattery);

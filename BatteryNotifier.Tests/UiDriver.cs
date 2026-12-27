@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using BatteryNotifier.Avalonia;
@@ -117,10 +118,18 @@ internal sealed class UiDriver
 
     internal void SaveScreenshot(string name, Window? window = null)
     {
-        var frame = (window ?? Window).CaptureRenderedFrame() ?? throw new InvalidOperationException("Nothing was drawn.");
-        var folder = Directory.CreateDirectory(Path.Combine(RepositoryRoot.Path, "TestResults", "screenshots"));
-        using var file = File.Create(Path.Combine(folder.FullName, $"{name}.png"));
-        frame.Save(file, PngBitmapEncoderOptions.Default);
+        var app = Application.Current!;
+        var chosen = app.RequestedThemeVariant;
+        foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+        {
+            app.RequestedThemeVariant = theme;
+            Dispatcher.UIThread.RunJobs();
+            var frame = (window ?? Window).CaptureRenderedFrame() ?? throw new InvalidOperationException("Nothing was drawn.");
+            var folder = Directory.CreateDirectory(Path.Combine(RepositoryRoot.Path, "TestResults", "screenshots"));
+            using var file = File.Create(Path.Combine(folder.FullName, $"{name}-{theme}.png"));
+            frame.Save(file, PngBitmapEncoderOptions.Default);
+        }
+        app.RequestedThemeVariant = chosen;
     }
 
     internal static AppSettings SettingsOnDisk() => AppSettings.Load();

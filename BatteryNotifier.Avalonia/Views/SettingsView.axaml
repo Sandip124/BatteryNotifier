@@ -21,7 +21,7 @@
         <Style Selector="Border.sep">
             <Setter Property="Height" Value="1" />
             <Setter Property="Background" Value="{DynamicResource AppSeparator}" />
-            <Setter Property="Margin" Value="12,1" />
+            <Setter Property="Margin" Value="12,0" />
         </Style>
 
     </UserControl.Styles>
@@ -42,7 +42,7 @@
                         <TextBlock Margin="4,0,0,0" FontSize="12">Back</TextBlock>
                     </StackPanel>
                 </Button>
-                <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold"
+                <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold"
                            Margin="8,0,0,0" Foreground="{DynamicResource AppForeground}">Settings</TextBlock>
             </Grid>
         </Border>
@@ -52,7 +52,7 @@
 
                 <StackPanel Spacing="6">
                     <TextBlock Margin="4,0,0,0" FontSize="12" FontWeight="Normal"
-                               Foreground="{DynamicResource AppSubtleText}">APPEARANCE &amp; BEHAVIOUR</TextBlock>
+                               Foreground="{DynamicResource AppSubtleText}">Appearance and behaviour</TextBlock>
                     <Border CornerRadius="12" BorderThickness="1" ClipToBounds="True"
                             Background="{DynamicResource AppCardBackground}">
                         <Border Padding="12,6">
@@ -60,11 +60,11 @@
 
                                 <Grid ColumnDefinitions="*,Auto">
                                     <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="13">Theme</TextBlock>
-                                    <Border Grid.Column="1" CornerRadius="9"
+                                    <Border Grid.Column="1" CornerRadius="12"
                                             Background="{DynamicResource AppWindowBackground}"
                                             BorderBrush="{DynamicResource AppCardBorder}"
                                             BorderThickness="1"
-                                            Padding="3">
+                                            Padding="4">
                                         <Grid Name="ThemeSegments" ColumnDefinitions="Auto,Auto,Auto">
                                             <Border Name="ThemeIndicator"
                                                     Grid.Column="0" Grid.ColumnSpan="3"
@@ -86,24 +86,24 @@
                                                     Command="{Binding SetLightThemeCommand}"
                                                     Theme="{StaticResource PrimaryButton}"
                                                     HorizontalContentAlignment="Center"
-                                                    CornerRadius="6" Padding="14,5">Light</Button>
+                                                    CornerRadius="8" Padding="14,6">Light</Button>
                                             <Button Name="ThemeSystem" Grid.Column="1" Classes="theme-seg"
                                                     Classes.theme-active="{Binding IsSystemTheme}"
                                                     Command="{Binding SetSystemThemeCommand}"
                                                     Theme="{StaticResource PrimaryButton}"
                                                     HorizontalContentAlignment="Center"
-                                                    CornerRadius="6" Padding="14,5">System</Button>
+                                                    CornerRadius="8" Padding="14,6">System</Button>
                                             <Button Name="ThemeDark" Grid.Column="2" Classes="theme-seg"
                                                     Classes.theme-active="{Binding IsDarkTheme}"
                                                     Command="{Binding SetDarkThemeCommand}"
                                                     Theme="{StaticResource PrimaryButton}"
                                                     HorizontalContentAlignment="Center"
-                                                    CornerRadius="6" Padding="14,5">Dark</Button>
+                                                    CornerRadius="8" Padding="14,6">Dark</Button>
                                         </Grid>
                                     </Border>
                                 </Grid>
 
-                                <Border Classes="sep" Margin="0,1" />
+                                <Border Classes="sep" Margin="0,2" />
 
                                 <Grid ColumnDefinitions="*,42">
                                     <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="13">Launch at system startup</TextBlock>
@@ -113,7 +113,7 @@
                                                   Margin="0" Padding="0" />
                                 </Grid>
 
-                                <Border Classes="sep" Margin="0,1" />
+                                <Border Classes="sep" Margin="0,2" />
 
                                 <Grid ColumnDefinitions="*,42">
                                     <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="13">Automatically check for updates</TextBlock>
@@ -130,17 +130,17 @@
 
                 <StackPanel Spacing="6">
                     <TextBlock Margin="4,0,0,0" FontSize="12" FontWeight="Normal"
-                               Foreground="{DynamicResource AppSubtleText}">NOTIFICATION DISPLAY</TextBlock>
+                               Foreground="{DynamicResource AppSubtleText}">Notifications</TextBlock>
                     <Border CornerRadius="12" BorderThickness="1" ClipToBounds="True"
                             Background="{DynamicResource AppCardBackground}">
                     <StackPanel>
-                        <Border Padding="12,5">
+                        <Border Padding="12,6">
                             <StackPanel Spacing="6">
-                                <TextBlock FontSize="12" Foreground="{DynamicResource AppSubtleText}">Notification Position</TextBlock>
+                                <TextBlock FontSize="12" Foreground="{DynamicResource AppSubtleText}">Position on screen</TextBlock>
 
                                 <StackPanel HorizontalAlignment="Center" Spacing="0">
                                     <Border Background="{DynamicResource AppWindowBackground}"
-                                            CornerRadius="6" Padding="4"
+                                            CornerRadius="8" Padding="4"
                                             BorderBrush="{DynamicResource AppCardBorder}"
                                             BorderThickness="2"
                                             Width="220" Height="90">
@@ -184,45 +184,45 @@
                                             <Button Grid.Row="0" Grid.Column="0" Classes="pos-btn"
                                                     Command="{Binding SetPositionCommand}"
                                                     CommandParameter="{x:Static services:NotificationPosition.TopLeft}"
-                                                    ToolTip.Tip="Top Left"
+                                                    ToolTip.Tip="Top left"
                                                     x:Name="PosTopLeft">
-                                                <Border Classes="pos-card" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4,3" />
+                                                <Border Classes="pos-card" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4,4" />
                                             </Button>
                                             <Button Grid.Row="0" Grid.Column="1" Classes="pos-btn"
                                                     Command="{Binding SetPositionCommand}"
                                                     CommandParameter="{x:Static services:NotificationPosition.TopCenter}"
-                                                    ToolTip.Tip="Top Center"
+                                                    ToolTip.Tip="Top center"
                                                     x:Name="PosTopCenter">
-                                                <Border Classes="pos-card" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,3" />
+                                                <Border Classes="pos-card" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,4" />
                                             </Button>
                                             <Button Grid.Row="0" Grid.Column="2" Classes="pos-btn"
                                                     Command="{Binding SetPositionCommand}"
                                                     CommandParameter="{x:Static services:NotificationPosition.TopRight}"
-                                                    ToolTip.Tip="Top Right"
+                                                    ToolTip.Tip="Top right"
                                                     x:Name="PosTopRight">
-                                                <Border Classes="pos-card" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="4,3" />
+                                                <Border Classes="pos-card" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="4,4" />
                                             </Button>
 
                                             <Button Grid.Row="2" Grid.Column="0" Classes="pos-btn"
                                                     Command="{Binding SetPositionCommand}"
                                                     CommandParameter="{x:Static services:NotificationPosition.BottomLeft}"
-                                                    ToolTip.Tip="Bottom Left"
+                                                    ToolTip.Tip="Bottom left"
                                                     x:Name="PosBottomLeft">
-                                                <Border Classes="pos-card" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="4,3" />
+                                                <Border Classes="pos-card" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="4,4" />
                                             </Button>
                                             <Button Grid.Row="2" Grid.Column="1" Classes="pos-btn"
                                                     Command="{Binding SetPositionCommand}"
                                                     CommandParameter="{x:Static services:NotificationPosition.BottomCenter}"
-                                                    ToolTip.Tip="Bottom Center"
+                                                    ToolTip.Tip="Bottom center"
                                                     x:Name="PosBottomCenter">
-                                                <Border Classes="pos-card" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,3" />
+                                                <Border Classes="pos-card" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,4" />
                                             </Button>
                                             <Button Grid.Row="2" Grid.Column="2" Classes="pos-btn"
                                                     Command="{Binding SetPositionCommand}"
                                                     CommandParameter="{x:Static services:NotificationPosition.BottomRight}"
-                                                    ToolTip.Tip="Bottom Right"
+                                                    ToolTip.Tip="Bottom right"
                                                     x:Name="PosBottomRight">
-                                                <Border Classes="pos-card" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4,3" />
+                                                <Border Classes="pos-card" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4,4" />
                                             </Button>
                                         </Grid>
                                     </Border>
@@ -292,7 +292,7 @@
 
                 <StackPanel Spacing="6">
                     <TextBlock Margin="4,0,0,0" FontSize="12" FontWeight="Normal"
-                               Foreground="{DynamicResource AppSubtleText}">BATTERY ALERTS</TextBlock>
+                               Foreground="{DynamicResource AppSubtleText}">Battery alerts</TextBlock>
                     <Border CornerRadius="12" BorderThickness="1" ClipToBounds="True"
                             Background="{DynamicResource AppCardBackground}">
                         <Grid RowDefinitions="*,Auto" ColumnDefinitions="*">
@@ -307,7 +307,7 @@
                                                     <Border Background="{Binding AccentBrush}" Opacity="0.12" />
                                                     <Border BorderBrush="{Binding AccentBrush}" Opacity="0.45"
                                                             BorderThickness="1" CornerRadius="12" />
-                                                    <Border Padding="9">
+                                                    <Border Padding="8">
                                                         <components:AlertRow />
                                                     </Border>
                                                 </Panel>
@@ -329,7 +329,7 @@
                                                   Width="12" Height="12"
                                                   Foreground="{DynamicResource AppForeground}" />
                                         <TextBlock FontSize="12" VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource AppForeground}">Add Custom Alert</TextBlock>
+                                                   Foreground="{DynamicResource AppForeground}">Add custom alert</TextBlock>
                                     </StackPanel>
                                 </Button>
                             </Border>

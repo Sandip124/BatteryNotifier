@@ -9,7 +9,7 @@ public static class BatteryStatusText
     private const int HighChargePct = 70;
     private const int MidChargePct = 50;
     private const int CriticalPct = 5;
-    private const int LowPct = 20;
+    public const int LowPct = 20;
     private const int HalfPct = 50;
 
     public static string BuildStatusLine(BatteryManagerStore store) 
@@ -27,20 +27,12 @@ public static class BatteryStatusText
     public static string StatusLabel(BatteryManagerStore store) =>
         store switch
         {
-            { HasNoBattery: true } => "No Battery",
+            { HasNoBattery: true } => "No battery",
             { IsUnknown: true } => "Unknown",
             { IsCharging: true } => "Charging",
-            { IsPluggedIn: true } => "Plugged In",
+            { IsPluggedIn: true } => "Plugged in",
             _ => "Discharging",
         };
-
-    public static string FormatTimeRemaining(BatteryManagerStore store)
-    {
-        var timeStr = TimeFormat.HoursMinutes(store.BatteryLifeRemainingInSeconds);
-        return store.IsCharging
-            ? $"{timeStr} to full charge"
-            : $"{timeStr} of battery remaining";
-    }
 
     private static string ChargingStatusLine(int pct, string? time)
     {

@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
+using BatteryNotifier.Core.Services;
 using static BatteryNotifier.Avalonia.Controls.Gradients;
 
 namespace BatteryNotifier.Avalonia.Controls;
@@ -273,13 +274,15 @@ internal sealed class BatteryIndicatorControl : Control
 
     private void DrawStatusBadge(DrawingContext ctx, Rect bodyRect, double radius, ThemePalette p)
     {
+        if (!IsCharging && !IsLow && Percentage < ComfortablePct) return;
+
         var cx = bodyRect.Width * 0.5;
         var cy = bodyRect.Bottom - radius * 0.45;
         var shadowBrush = new SolidColorBrush(Black(p.BadgeShadowAlpha));
         var badgeColor = IsCharging ? AppGreen : GetFillColor(Percentage);
         const double ShadowOffset = 1.5;
 
-        if (IsLowOrCritical)
+        if (IsLow)
         {
             DrawTriangle(ctx, cx, cy + ShadowOffset, radius + ShadowOffset, shadowBrush, null);
             DrawTriangleBadge(ctx, cx, cy, radius, badgeColor);
@@ -369,12 +372,14 @@ internal sealed class BatteryIndicatorControl : Control
         }
     }
 
-    private bool IsLowOrCritical => Percentage < 40 && !IsCharging;
+    private const double ComfortablePct = 40;
+
+    private bool IsLow => Percentage <= BatteryStatusText.LowPct && !IsCharging;
 
     private static Color GetFillColor(double pct) => pct switch
     {
         >= 60 => AppGreen,
-        >= 40 => BadgeBlue,
+        >= ComfortablePct => BadgeBlue,
         >= 15 => BadgeAmber,
         _     => BadgeRed,
     };

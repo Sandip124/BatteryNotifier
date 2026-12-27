@@ -27,7 +27,6 @@ public sealed class MainWindowViewModel : ReactiveObject, IDisposable
 
     private bool _disposed;
     private bool _isWindowVisible;
-    private CancellationTokenSource? _phraseCts;
     private bool _accessibilityChecked;
     private CancellationTokenSource? _dndCts;
     private CancellationTokenSource? _navigateCts;
@@ -76,59 +75,13 @@ public sealed class MainWindowViewModel : ReactiveObject, IDisposable
             StartDndMonitor();
 
             CheckAccessibilityPermission();
-
-            StatusMessage = BatteryPhrases.StatusMessage(BatteryManagerStore.Instance.BatteryState, BatteryManagerStore.Instance.IsCharging);
-            StartPhraseCycling();
         }
         else
         {
             StopDndMonitor();
-            StopPhraseCycling();
-            StatusMessage = string.Empty;
         }
 
         UpdatePauseCountdown();
-    }
-
-    private void StartPhraseCycling()
-    {
-        StopPhraseCycling();
-        _phraseCts = new CancellationTokenSource();
-        _ = RunPhraseCycleAsync(_phraseCts.Token);
-    }
-
-    private void StopPhraseCycling()
-    {
-        _phraseCts?.Cancel();
-        _phraseCts?.Dispose();
-        _phraseCts = null;
-    }
-
-    private async Task RunPhraseCycleAsync(CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(5000, ct).ConfigureAwait(false);
-            Dispatcher.UIThread.Post(() => StatusMessage = string.Empty);
-
-            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(2));
-            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
-            {
-                Dispatcher.UIThread.Post(RefreshTimeRemainingPhrase);
-            }
-        }
-        catch (OperationCanceledException ex)
-        {
-            Logger.Verbose(ex, "Phrase cycle stopped.");
-        }
-    }
-
-    private void RefreshTimeRemainingPhrase()
-    {
-        var store = BatteryManagerStore.Instance;
-        TimeRemaining = store.BatteryLifeRemaining > 0
-            ? BatteryStatusText.FormatTimeRemaining(store)
-            : BatteryPhrases.BatteryPhrase(IsCharging);
     }
 
     private void OnBatteryStatusChanged(object? sender, EventArgs e)
@@ -142,7 +95,7 @@ public sealed class MainWindowViewModel : ReactiveObject, IDisposable
         Dispatcher.UIThread.Post(() =>
         {
             this.RaisePropertyChanged(nameof(HealthSummary));
-            this.RaisePropertyChanged(nameof(HealthAccentColor));
+            this.RaisePropertyChanged(nameof(HealthStatus));
             this.RaisePropertyChanged(nameof(HealthIcon));
         });
     }
@@ -155,10 +108,6 @@ public sealed class MainWindowViewModel : ReactiveObject, IDisposable
         IsCharging = store.IsCharging || store.IsPluggedIn;
 
         BatteryStatus = BatteryStatusText.StatusLabel(store);
-
-        TimeRemaining = store.BatteryLifeRemaining > 0
-            ? BatteryStatusText.FormatTimeRemaining(store)
-            : BatteryPhrases.BatteryPhrase(IsCharging);
 
         StatusLine = BatteryStatusText.BuildStatusLine(store);
     }
@@ -182,12 +131,6 @@ public sealed class MainWindowViewModel : ReactiveObject, IDisposable
     } = string.Empty;
 
     public string StatusLine
-    {
-        get;
-        set => this.RaiseAndSetIfChanged(ref field, value);
-    } = string.Empty;
-
-    public string TimeRemaining
     {
         get;
         set => this.RaiseAndSetIfChanged(ref field, value);
@@ -219,13 +162,13 @@ public sealed class MainWindowViewModel : ReactiveObject, IDisposable
         get
         {
             var health = BatteryHealthService.Instance.LatestHealth;
-            if (health == null) return "Checking...";
+            if (health == null) return "Checking battery health";
             return health.HealthStatus switch
             {
-                MetricStatus.Good => "Healthy",
-                MetricStatus.Fair => "Fair",
-                MetricStatus.Poor => "Service Recommended",
-                _ => "Unavailable"
+                MetricStatus.Good => "Battery health: good",
+                MetricStatus.Fair => "Battery health: fair",
+                MetricStatus.Poor => "Battery needs service",
+                _ => "Battery health unknown"
             };
         }
     }
@@ -246,8 +189,8 @@ public sealed class MainWindowViewModel : ReactiveObject, IDisposable
         }
     }
 
-    public static string HealthAccentColor =>
-        HealthColors.ForHealth(BatteryHealthService.Instance.LatestHealth?.HealthStatus ?? MetricStatus.Unavailable);
+    public static MetricStatus HealthStatus =>
+        BatteryHealthService.Instance.LatestHealth?.HealthStatus ?? MetricStatus.Unavailable;
 
     public SettingsViewModel? CurrentView
     {
@@ -399,12 +342,6 @@ public sealed class MainWindowViewModel : ReactiveObject, IDisposable
         this.RaisePropertyChanged(nameof(ShowPausedBanner));
     }
 
-    public string StatusMessage
-    {
-        get;
-        set => this.RaiseAndSetIfChanged(ref field, value);
-    } = string.Empty;
-    
     [SuppressMessage("Usage", "CA2213", Justification = "The whole app shares this instance.")]
     private readonly InlineNotificationManager _inlineNotifications = InlineNotificationManager.Instance;
 
@@ -538,7 +475,6 @@ public sealed class MainWindowViewModel : ReactiveObject, IDisposable
     {
         if (_disposed) return;
         StopDndMonitor();
-        StopPhraseCycling();
         _navigateCts?.Cancel();
         _navigateCts?.Dispose();
         _updateCheckCts?.Cancel();

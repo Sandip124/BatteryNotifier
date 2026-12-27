@@ -44,14 +44,14 @@
 
             <StackPanel Spacing="6" HorizontalAlignment="Center">
                 <TextBlock Text="BatteryNotifier"
-                           FontSize="18" FontWeight="Bold"
+                           FontSize="20" FontWeight="SemiBold"
                            TextAlignment="Center"
                            Foreground="{DynamicResource AppForeground}" />
                 <TextBlock x:Name="VersionText"
                            FontSize="12"
                            TextAlignment="Center"
                            Foreground="{DynamicResource AppSubtleText}" />
-                <StackPanel Orientation="Horizontal" Spacing="5"
+                <StackPanel Orientation="Horizontal" Spacing="6"
                             HorizontalAlignment="Center" IsVisible="False"
                             x:Name="UpdateRow">
                     <PathIcon x:Name="UpdateSpinner"
@@ -100,7 +100,7 @@
                     HorizontalAlignment="Center"
                     Margin="0,2,0,0"
                     ToolTip.Tip="View source code on GitHub">
-                <StackPanel Orientation="Horizontal" Spacing="5">
+                <StackPanel Orientation="Horizontal" Spacing="6">
                     <PathIcon Data="{StaticResource Icon.GithubLogo}"
                               Width="13" Height="13" VerticalAlignment="Center" />
                     <TextBlock Text="View on GitHub" VerticalAlignment="Center" />

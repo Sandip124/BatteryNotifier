@@ -59,7 +59,7 @@
                                        FontSize="15" FontWeight="SemiBold"
                                        Foreground="{DynamicResource AppForeground}" />
                             <TextBlock Text="{Binding Message}"
-                                       FontSize="11.5" TextWrapping="Wrap"
+                                       FontSize="12" TextWrapping="Wrap"
                                        Foreground="{DynamicResource AppSubtleText}"
                                        MaxLines="2"
                                        TextTrimming="CharacterEllipsis" />
@@ -69,7 +69,7 @@
                     <StackPanel Grid.Column="0" Grid.ColumnSpan="2" VerticalAlignment="Center" Spacing="6" Margin="14,4,4,4"
                                 IsVisible="{Binding IsChoosingPause}">
                         <TextBlock Text="Pause notifications for"
-                                   FontSize="12.5" FontWeight="SemiBold"
+                                   FontSize="13" FontWeight="SemiBold"
                                    Foreground="{DynamicResource AppForeground}" />
                         <ItemsControl ItemsSource="{x:Static vm:NotificationCardViewModel.PauseOptions}">
                             <ItemsControl.ItemsPanel>
@@ -82,7 +82,7 @@
                                     <Button Content="{Binding ShortLabel}"
                                             Tag="{Binding}"
                                             Click="PauseOption_Click"
-                                            Padding="8,6" FontSize="11.5"
+                                            Padding="8,6" FontSize="12"
                                             CornerRadius="8"
                                             Background="{DynamicResource AppSheetItemBg}" />
                                 </DataTemplate>
@@ -95,7 +95,7 @@
                             Theme="{StaticResource PrimaryButton}"
                             Width="32" Height="38"
                             VerticalAlignment="Center"
-                            CornerRadius="10"
+                            CornerRadius="8"
                             Padding="0"
                             HorizontalContentAlignment="Center"
                             VerticalContentAlignment="Center"
@@ -112,7 +112,7 @@
                             Width="32" Height="38"
                             VerticalAlignment="Center"
                             Margin="0,0,8,0"
-                            CornerRadius="10"
+                            CornerRadius="8"
                             Padding="0"
                             HorizontalContentAlignment="Center"
                             VerticalContentAlignment="Center"
