@@ -88,10 +88,9 @@ public class CardTests
         await File.WriteAllBytesAsync(path, new byte[200]);
         using var sounds = new SoundManager();
 
-        var playing = sounds.PlaySoundAsync(path, loop: true);
-        await Task.WhenAny(playing, Task.Delay(TimeSpan.FromSeconds(10)));
+        var failure = await Record.ExceptionAsync(() => sounds.PlaySoundAsync(path, loop: true).WaitAsync(TimeSpan.FromSeconds(10)));
 
-        Assert.True(playing.IsCompleted);
+        Assert.Null(failure);
         File.Delete(path);
     }
 

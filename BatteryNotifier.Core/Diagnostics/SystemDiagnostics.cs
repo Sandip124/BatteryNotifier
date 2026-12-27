@@ -186,7 +186,9 @@ public static class SystemDiagnostics
         try
         {
             return File.ReadLines("/etc/os-release")
-                .FirstOrDefault(line => line.StartsWith("PRETTY_NAME=", StringComparison.Ordinal))?["PRETTY_NAME=".Length..].Trim('"');
+                .Where(line => line.StartsWith("PRETTY_NAME=", StringComparison.Ordinal))
+                .Select(line => line["PRETTY_NAME=".Length..].Trim('"'))
+                .FirstOrDefault();
         }
         catch (Exception ex) { Logger.Debug(ex, "Diagnostics: cannot read /etc/os-release"); }
         return null;
