@@ -3,6 +3,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using static BatteryNotifier.Avalonia.Controls.Gradients;
 
 namespace BatteryNotifier.Avalonia.Controls;
 
@@ -44,8 +45,6 @@ internal class GlassBadge : Control
         set => SetValue(PercentProperty, value);
     }
 
-    private static readonly RelativePoint RelTop = new(0, 0, RelativeUnit.Relative);
-    private static readonly RelativePoint RelBottom = new(0, 1, RelativeUnit.Relative);
 
     public override void Render(DrawingContext context)
     {
@@ -75,49 +74,31 @@ internal class GlassBadge : Control
     {
         var fillFraction = Math.Clamp(Percent / 100.0, 0, 1);
 
-        var emptyBrush = new LinearGradientBrush
-        {
-            StartPoint = RelTop, EndPoint = RelBottom,
-            GradientStops = new GradientStops
-            {
-                new(Color.FromArgb(60, 90, 90, 100), 0.0),
-                new(Color.FromArgb(38, 40, 40, 48), 1.0),
-            }
-        };
+        var emptyBrush = Vertical(
+            (Color.FromArgb(60, 90, 90, 100), 0.0),
+            (Color.FromArgb(38, 40, 40, 48), 1.0));
         ctx.DrawRectangle(emptyBrush, null, rect, cornerR, cornerR);
 
         if (fillFraction > 0)
         {
-            var bodyBrush = new LinearGradientBrush
-            {
-                StartPoint = RelTop, EndPoint = RelBottom,
-                GradientStops = new GradientStops
-                {
-                    new(Lighten(color, 0.38), 0.0),
-                    new(Lighten(color, 0.18), 0.15),
-                    new(color, 0.45),
-                    new(Darken(color, 0.10), 0.72),
-                    new(Darken(color, 0.28), 1.0),
-                }
-            };
+            var bodyBrush = Vertical(
+                (Lighten(color, 0.38), 0.0),
+                (Lighten(color, 0.18), 0.15),
+                (color, 0.45),
+                (Darken(color, 0.10), 0.72),
+                (Darken(color, 0.28), 1.0));
 
             using (ctx.PushGeometryClip(new RectangleGeometry(rect, cornerR, cornerR)))
                 ctx.DrawRectangle(bodyBrush, null, new Rect(rect.X, rect.Y, rect.Width * fillFraction, rect.Height));
         }
 
         // Metallic edge border — bright top, dark bottom
-        var edgePen = new Pen(new LinearGradientBrush
-        {
-            StartPoint = RelTop, EndPoint = RelBottom,
-            GradientStops = new GradientStops
-            {
-                new(Color.FromArgb(130, 255, 255, 255), 0.0),
-                new(Color.FromArgb(60, 255, 255, 255), 0.3),
-                new(Color.FromArgb(20, 255, 255, 255), 0.5),
-                new(Color.FromArgb(40, 0, 0, 0), 0.8),
-                new(Color.FromArgb(70, 0, 0, 0), 1.0),
-            }
-        }, 1.6);
+        var edgePen = new Pen(Vertical(
+            (White(130), 0.0),
+            (White(60), 0.3),
+            (White(20), 0.5),
+            (Black(40), 0.8),
+            (Black(70), 1.0)), 1.6);
 
         ctx.DrawRectangle(null, edgePen, rect, cornerR, cornerR);
 
@@ -130,9 +111,9 @@ internal class GlassBadge : Control
             RadiusY = new RelativeScalar(0.6, RelativeUnit.Relative),
             GradientStops = new GradientStops
             {
-                new(Color.FromArgb(22, 255, 255, 255), 0.0),
-                new(Color.FromArgb(8, 255, 255, 255), 0.5),
-                new(Color.FromArgb(0, 255, 255, 255), 1.0),
+                new(White(22), 0.0),
+                new(White(8), 0.5),
+                new(White(0), 1.0),
             }
         };
         ctx.DrawRectangle(diffuse, null, rect, cornerR, cornerR);
@@ -150,48 +131,31 @@ internal class GlassBadge : Control
         var insetX = w * 0.08;
 
         // Specular highlight band — top 38%
-        ctx.DrawRectangle(new LinearGradientBrush
-        {
-            StartPoint = RelTop, EndPoint = RelBottom,
-            GradientStops = new GradientStops
-            {
-                new(Color.FromArgb(75, 255, 255, 255), 0.0),
-                new(Color.FromArgb(35, 255, 255, 255), 0.4),
-                new(Color.FromArgb(0, 255, 255, 255), 1.0),
-            }
-        }, null, new Rect(0, 0, w, h * 0.38));
+        ctx.DrawRectangle(Vertical(
+            (White(75), 0.0),
+            (White(35), 0.4),
+            (White(0), 1.0)), null, new Rect(0, 0, w, h * 0.38));
 
         // Thin bright specular line at top
-        DrawHBeam(ctx, new Rect(insetX, h * 0.09, w - insetX * 2, Math.Max(1.2, h * 0.04)),
-            wE: 85, wC: 115);
+        DrawLightBeam(ctx, new Rect(insetX, h * 0.09, w - insetX * 2, Math.Max(1.2, h * 0.04)), 85, 115);
 
         // Upper broad reflective beam
-        DrawHBeam(ctx, new Rect(insetX, h * 0.14, w - insetX * 2, h * 0.30),
-            wE: 45, wC: 60);
+        DrawLightBeam(ctx, new Rect(insetX, h * 0.14, w - insetX * 2, h * 0.30), 45, 60);
 
         // Mid shadow band
-        DrawHBeam(ctx, new Rect(insetX * 1.5, h * 0.56, w - insetX * 3, h * 0.10),
-            bE: 14, bC: 22);
+        DrawShadowBeam(ctx, new Rect(insetX * 1.5, h * 0.56, w - insetX * 3, h * 0.10), 14, 22);
 
         // Thin accent shadow
-        DrawHBeam(ctx, new Rect(insetX * 2, h * 0.68, w - insetX * 4, Math.Max(1.0, h * 0.035)),
-            bE: 8, bC: 15);
+        DrawShadowBeam(ctx, new Rect(insetX * 2, h * 0.68, w - insetX * 4, Math.Max(1.0, h * 0.035)), 8, 15);
 
         // Bottom reflected light
-        ctx.DrawRectangle(new LinearGradientBrush
-        {
-            StartPoint = RelTop, EndPoint = RelBottom,
-            GradientStops = new GradientStops
-            {
-                new(Color.FromArgb(0, 255, 255, 255), 0.0),
-                new(Color.FromArgb(12, 255, 255, 255), 0.5),
-                new(Color.FromArgb(24, 255, 255, 255), 1.0),
-            }
-        }, null, new Rect(0, h * 0.80, w, h * 0.20));
+        ctx.DrawRectangle(Vertical(
+            (White(0), 0.0),
+            (White(12), 0.5),
+            (White(24), 1.0)), null, new Rect(0, h * 0.80, w, h * 0.20));
 
         // Bottom edge highlight
-        DrawHBeam(ctx, new Rect(insetX * 1.5, h * 0.88, w - insetX * 3, Math.Max(1.0, h * 0.03)),
-            wE: 18, wC: 28);
+        DrawLightBeam(ctx, new Rect(insetX * 1.5, h * 0.88, w - insetX * 3, Math.Max(1.0, h * 0.03)), 18, 28);
     }
 
     // ── Terminal cap — brushed metal nub ──
@@ -204,19 +168,13 @@ internal class GlassBadge : Control
         var termCornerR = Math.Min(termW * 0.35, termH * 0.25);
 
         // Metallic cylinder gradient
-        var metalBrush = new LinearGradientBrush
-        {
-            StartPoint = RelTop, EndPoint = RelBottom,
-            GradientStops = new GradientStops
-            {
-                new(Color.FromRgb(155, 160, 172), 0.0),
-                new(Color.FromRgb(200, 205, 215), 0.12),
-                new(Color.FromRgb(170, 175, 185), 0.30),
-                new(Color.FromRgb(130, 135, 145), 0.50),
-                new(Color.FromRgb(110, 115, 125), 0.70),
-                new(Color.FromRgb(95, 100, 110), 1.0),
-            }
-        };
+        var metalBrush = Vertical(
+            (Color.FromRgb(155, 160, 172), 0.0),
+            (Color.FromRgb(200, 205, 215), 0.12),
+            (Color.FromRgb(170, 175, 185), 0.30),
+            (Color.FromRgb(130, 135, 145), 0.50),
+            (Color.FromRgb(110, 115, 125), 0.70),
+            (Color.FromRgb(95, 100, 110), 1.0));
 
         var metalPen = new Pen(new SolidColorBrush(Color.FromArgb(120, 80, 85, 95)), 0.8);
         ctx.DrawRectangle(metalBrush, metalPen, termRect, termCornerR, termCornerR);
@@ -224,18 +182,12 @@ internal class GlassBadge : Control
         // Specular highlight stripe down the center
         var highlightW = termW * 0.5;
         var highlightRect = new Rect(x + (termW - highlightW) / 2, termY + 1, highlightW, termH - 2);
-        ctx.DrawRectangle(new LinearGradientBrush
-        {
-            StartPoint = RelTop, EndPoint = RelBottom,
-            GradientStops = new GradientStops
-            {
-                new(Color.FromArgb(55, 255, 255, 255), 0.0),
-                new(Color.FromArgb(22, 255, 255, 255), 0.3),
-                new(Color.FromArgb(0, 255, 255, 255), 0.55),
-                new(Color.FromArgb(10, 255, 255, 255), 0.85),
-                new(Color.FromArgb(20, 255, 255, 255), 1.0),
-            }
-        }, null, highlightRect, termCornerR * 0.5, termCornerR * 0.5);
+        ctx.DrawRectangle(Vertical(
+            (White(55), 0.0),
+            (White(22), 0.3),
+            (White(0), 0.55),
+            (White(10), 0.85),
+            (White(20), 1.0)), null, highlightRect, termCornerR * 0.5, termCornerR * 0.5);
     }
 
     // ── Centered percentage text ──
@@ -250,7 +202,7 @@ internal class GlassBadge : Control
         // Drop shadow
         var shadowFt = new FormattedText(Text, CultureInfo.InvariantCulture,
             FlowDirection.LeftToRight, typeface, fontSize,
-            new SolidColorBrush(Color.FromArgb(70, 0, 0, 0)));
+            new SolidColorBrush(Black(70)));
         var tx = bodyRect.X + (bodyRect.Width - shadowFt.Width) / 2;
         var ty = bodyRect.Y + (bodyRect.Height - shadowFt.Height) / 2;
         ctx.DrawText(shadowFt, new Point(tx, ty + 1.2));
@@ -260,56 +212,4 @@ internal class GlassBadge : Control
             FlowDirection.LeftToRight, typeface, fontSize, Brushes.White);
         ctx.DrawText(ft, new Point(tx, ty));
     }
-
-    // ── Horizontal beam helper ──
-
-    private static void DrawHBeam(DrawingContext ctx, Rect rect,
-        byte wE = 0, byte wC = 0, byte bE = 0, byte bC = 0)
-    {
-        if (wC > 0 || wE > 0)
-        {
-            ctx.DrawRectangle(new LinearGradientBrush
-            {
-                StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
-                EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
-                GradientStops = new GradientStops
-                {
-                    new(Color.FromArgb(0, 255, 255, 255), 0.0),
-                    new(Color.FromArgb(wE, 255, 255, 255), 0.15),
-                    new(Color.FromArgb(wC, 255, 255, 255), 0.5),
-                    new(Color.FromArgb(wE, 255, 255, 255), 0.85),
-                    new(Color.FromArgb(0, 255, 255, 255), 1.0),
-                }
-            }, null, rect);
-        }
-
-        if (bC > 0 || bE > 0)
-        {
-            ctx.DrawRectangle(new LinearGradientBrush
-            {
-                StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
-                EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
-                GradientStops = new GradientStops
-                {
-                    new(Color.FromArgb(0, 0, 0, 0), 0.0),
-                    new(Color.FromArgb(bE, 0, 0, 0), 0.2),
-                    new(Color.FromArgb(bC, 0, 0, 0), 0.5),
-                    new(Color.FromArgb(bE, 0, 0, 0), 0.8),
-                    new(Color.FromArgb(0, 0, 0, 0), 1.0),
-                }
-            }, null, rect);
-        }
-    }
-
-    // ── Color helpers ──
-
-    private static Color Lighten(Color c, double amt) => Color.FromRgb(
-        (byte)Math.Min(255, c.R + (255 - c.R) * amt),
-        (byte)Math.Min(255, c.G + (255 - c.G) * amt),
-        (byte)Math.Min(255, c.B + (255 - c.B) * amt));
-
-    private static Color Darken(Color c, double amt) => Color.FromRgb(
-        (byte)(c.R * (1 - amt)),
-        (byte)(c.G * (1 - amt)),
-        (byte)(c.B * (1 - amt)));
 }

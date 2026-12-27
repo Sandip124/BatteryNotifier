@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
+using static BatteryNotifier.Avalonia.Controls.Gradients;
 
 namespace BatteryNotifier.Avalonia.Controls;
 
@@ -128,30 +129,18 @@ internal class BatteryIndicatorControl : Control
     private static void DrawGlassBody(DrawingContext ctx, Rect rect, double cornerR, ThemePalette p)
     {
         // Outer cylinder edge — subtle border
-        var outerPen = new Pen(new LinearGradientBrush
-        {
-            StartPoint = RelStart, EndPoint = RelEnd,
-            GradientStops = new GradientStops
-            {
-                new(p.GlassEdgeTop, 0.0),
-                new(p.GlassEdgeMid, 0.5),
-                new(p.GlassEdgeBottom, 1.0),
-            }
-        }, 1.8);
+        var outerPen = new Pen(Vertical(
+            (p.GlassEdgeTop, 0.0),
+            (p.GlassEdgeMid, 0.5),
+            (p.GlassEdgeBottom, 1.0)), 1.8);
 
         // Glass body fill — cylindrical shading with transparency
-        var glassFill = new LinearGradientBrush
-        {
-            StartPoint = RelStart, EndPoint = RelEnd,
-            GradientStops = new GradientStops
-            {
-                new(p.GlassTop, 0.0),
-                new(p.GlassUpper, 0.15),
-                new(p.GlassMid, 0.45),
-                new(p.GlassLower, 0.75),
-                new(p.GlassBottom, 1.0),
-            }
-        };
+        var glassFill = Vertical(
+            (p.GlassTop, 0.0),
+            (p.GlassUpper, 0.15),
+            (p.GlassMid, 0.45),
+            (p.GlassLower, 0.75),
+            (p.GlassBottom, 1.0));
 
         ctx.DrawRectangle(glassFill, outerPen, rect, cornerR, cornerR);
 
@@ -164,9 +153,9 @@ internal class BatteryIndicatorControl : Control
             RadiusY = new RelativeScalar(0.6, RelativeUnit.Relative),
             GradientStops = new GradientStops
             {
-                new(Color.FromArgb(p.DiffuseAlpha, 255, 255, 255), 0.0),
-                new(Color.FromArgb((byte)(p.DiffuseAlpha * 0.3), 255, 255, 255), 0.5),
-                new(Color.FromArgb(0, 255, 255, 255), 1.0),
+                new(White(p.DiffuseAlpha), 0.0),
+                new(White((byte)(p.DiffuseAlpha * 0.3)), 0.5),
+                new(White(0), 1.0),
             }
         };
         ctx.DrawRectangle(diffuse, null, rect, cornerR, cornerR);
@@ -176,16 +165,10 @@ internal class BatteryIndicatorControl : Control
 
     private static void DrawInnerWell(DrawingContext ctx, Rect rect, double cornerR, ThemePalette p)
     {
-        var bg = new LinearGradientBrush
-        {
-            StartPoint = RelStart, EndPoint = RelEnd,
-            GradientStops = new GradientStops
-            {
-                new(p.WellTop, 0.0),
-                new(p.WellMid, 0.4),
-                new(p.WellBottom, 1.0),
-            }
-        };
+        var bg = Vertical(
+            (p.WellTop, 0.0),
+            (p.WellMid, 0.4),
+            (p.WellBottom, 1.0));
 
         ctx.DrawRectangle(bg, null, rect, cornerR, cornerR);
 
@@ -194,15 +177,9 @@ internal class BatteryIndicatorControl : Control
         var clip = new RectangleGeometry(rect, cornerR, cornerR);
         using (ctx.PushGeometryClip(clip))
         {
-            ctx.DrawRectangle(new LinearGradientBrush
-            {
-                StartPoint = RelStart, EndPoint = RelEnd,
-                GradientStops = new GradientStops
-                {
-                    new(Color.FromArgb(p.WellShadowAlpha, 0, 0, 0), 0.0),
-                    new(Color.FromArgb(0, 0, 0, 0), 1.0),
-                }
-            }, null, shadowRect);
+            ctx.DrawRectangle(Vertical(
+                (Black(p.WellShadowAlpha), 0.0),
+                (Black(0), 1.0)), null, shadowRect);
         }
     }
 
@@ -224,18 +201,12 @@ internal class BatteryIndicatorControl : Control
         var fillCornerR = Math.Min(cornerR, fillW * 0.5);
 
         // Cylindrical fill gradient: light top → saturated mid → dark bottom
-        var fillBrush = new LinearGradientBrush
-        {
-            StartPoint = RelStart, EndPoint = RelEnd,
-            GradientStops = new GradientStops
-            {
-                new(Lighten(color, 0.42), 0.0),
-                new(Lighten(color, 0.20), 0.15),
-                new(color, 0.45),
-                new(Darken(color, 0.08), 0.72),
-                new(Darken(color, 0.22), 1.0),
-            }
-        };
+        var fillBrush = Vertical(
+            (Lighten(color, 0.42), 0.0),
+            (Lighten(color, 0.20), 0.15),
+            (color, 0.45),
+            (Darken(color, 0.08), 0.72),
+            (Darken(color, 0.22), 1.0));
 
         using (ctx.PushGeometryClip(tintClip))
         {
@@ -244,42 +215,23 @@ internal class BatteryIndicatorControl : Control
             // Specular highlight on fill top
             var highlightH = Math.Max(1.5, inner.Height * 0.28);
             var highlightRect = new Rect(fillRect.X + 1, fillRect.Y, fillRect.Width - 2, highlightH);
-            ctx.DrawRectangle(new LinearGradientBrush
-            {
-                StartPoint = RelStart, EndPoint = RelEnd,
-                GradientStops = new GradientStops
-                {
-                    new(Color.FromArgb(90, 255, 255, 255), 0.0),
-                    new(Color.FromArgb(30, 255, 255, 255), 0.5),
-                    new(Color.FromArgb(0, 255, 255, 255), 1.0),
-                }
-            }, null, highlightRect, fillCornerR, fillCornerR);
+            ctx.DrawRectangle(Vertical(
+                (White(90), 0.0),
+                (White(30), 0.5),
+                (White(0), 1.0)), null, highlightRect, fillCornerR, fillCornerR);
 
             // Bottom shadow on fill
             var shadowH = Math.Max(1.5, inner.Height * 0.18);
             var shadowRect = new Rect(fillRect.X + 1, fillRect.Bottom - shadowH, fillRect.Width - 2, shadowH);
-            ctx.DrawRectangle(new LinearGradientBrush
-            {
-                StartPoint = RelStart, EndPoint = RelEnd,
-                GradientStops = new GradientStops
-                {
-                    new(Color.FromArgb(0, 0, 0, 0), 0.0),
-                    new(Color.FromArgb(40, 0, 0, 0), 1.0),
-                }
-            }, null, shadowRect, fillCornerR, fillCornerR);
+            ctx.DrawRectangle(Vertical(
+                (Black(0), 0.0),
+                (Black(40), 1.0)), null, shadowRect, fillCornerR, fillCornerR);
 
             // Left edge glow on fill (cylinder rim light)
             var edgeW = Math.Max(1.5, fillRect.Width * 0.06);
-            ctx.DrawRectangle(new LinearGradientBrush
-            {
-                StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
-                EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
-                GradientStops = new GradientStops
-                {
-                    new(Color.FromArgb(55, 255, 255, 255), 0.0),
-                    new(Color.FromArgb(0, 255, 255, 255), 1.0),
-                }
-            }, null, new Rect(fillRect.X, fillRect.Y, edgeW, fillRect.Height), fillCornerR, 0);
+            ctx.DrawRectangle(Horizontal(
+                (White(55), 0.0),
+                (White(0), 1.0)), null, new Rect(fillRect.X, fillRect.Y, edgeW, fillRect.Height), fillCornerR, 0);
         }
     }
 
@@ -294,111 +246,45 @@ internal class BatteryIndicatorControl : Control
 
         // Primary specular band — top third of cylinder
         var specularH = body.Height * 0.32;
-        ctx.DrawRectangle(new LinearGradientBrush
-        {
-            StartPoint = RelStart, EndPoint = RelEnd,
-            GradientStops = new GradientStops
-            {
-                new(Color.FromArgb(55, 255, 255, 255), 0.0),
-                new(Color.FromArgb(30, 255, 255, 255), 0.35),
-                new(Color.FromArgb(0, 255, 255, 255), 1.0),
-            }
-        }, null, new Rect(body.X, body.Y, body.Width, specularH));
+        ctx.DrawRectangle(Vertical(
+            (White(55), 0.0),
+            (White(30), 0.35),
+            (White(0), 1.0)), null, new Rect(body.X, body.Y, body.Width, specularH));
 
         // Thin bright specular line at top edge
-        ctx.DrawRectangle(new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
-            EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
-            GradientStops = new GradientStops
-            {
-                new(Color.FromArgb(0, 255, 255, 255), 0.0),
-                new(Color.FromArgb(80, 255, 255, 255), 0.2),
-                new(Color.FromArgb(100, 255, 255, 255), 0.5),
-                new(Color.FromArgb(80, 255, 255, 255), 0.8),
-                new(Color.FromArgb(0, 255, 255, 255), 1.0),
-            }
-        }, null, new Rect(body.X + insetX, body.Y + body.Height * 0.08,
+        ctx.DrawRectangle(Horizontal(
+            (White(0), 0.0),
+            (White(80), 0.2),
+            (White(100), 0.5),
+            (White(80), 0.8),
+            (White(0), 1.0)), null, new Rect(body.X + insetX, body.Y + body.Height * 0.08,
                           body.Width - insetX * 2, Math.Max(1.2, body.Height * 0.03)));
 
         // ── Reflective beams (horizontal light bands across the glass) ──
 
         // Upper beam — soft broad reflection sitting in the top-mid zone
-        DrawReflectiveBeam(ctx,
+        DrawLightBeam(ctx,
             new Rect(body.X + insetX, body.Y + body.Height * 0.14,
-                     body.Width - insetX * 2, Math.Max(1.5, body.Height * 0.34)),
-            45, 60);
+                     body.Width - insetX * 2, Math.Max(1.5, body.Height * 0.34)), 45, 60);
 
         // Lower shadow beam — darker band in the bottom-mid zone
         var shadowY = body.Y + body.Height * 0.68;
         var shadowH = Math.Max(2.0, body.Height * 0.10);
-        DrawReflectiveBeam(ctx,
+        DrawShadowBeam(ctx,
             new Rect(body.X + insetX * 1.5, shadowY,
-                     body.Width - insetX * 3, shadowH),
-            0, 0, 10, 16);
+                     body.Width - insetX * 3, shadowH), 10, 16);
 
         // Thin accent shadow line just below
-        DrawReflectiveBeam(ctx,
+        DrawShadowBeam(ctx,
             new Rect(body.X + insetX * 2, shadowY + shadowH + body.Height * 0.03,
-                     body.Width - insetX * 4, Math.Max(1.0, body.Height * 0.035)),
-            0, 0, 6, 12);
+                     body.Width - insetX * 4, Math.Max(1.0, body.Height * 0.035)), 6, 12);
 
         // Bottom reflected light — subtle upward glow
         var reflH = body.Height * 0.15;
-        ctx.DrawRectangle(new LinearGradientBrush
-        {
-            StartPoint = RelStart, EndPoint = RelEnd,
-            GradientStops = new GradientStops
-            {
-                new(Color.FromArgb(0, 255, 255, 255), 0.0),
-                new(Color.FromArgb(12, 255, 255, 255), 0.5),
-                new(Color.FromArgb(22, 255, 255, 255), 1.0),
-            }
-        }, null, new Rect(body.X, body.Bottom - reflH, body.Width, reflH));
-    }
-
-    /// <summary>
-    /// Draws a horizontal reflective beam — a light or shadow band that fades
-    /// at both horizontal edges, simulating a light source reflection on glass.
-    /// Pass whiteEdge/whiteCenter for bright beams, blackEdge/blackCenter for shadow beams.
-    /// </summary>
-    private static void DrawReflectiveBeam(DrawingContext ctx, Rect rect,
-        byte whiteEdge = 0, byte whiteCenter = 0,
-        byte blackEdge = 0, byte blackCenter = 0)
-    {
-        if (whiteCenter > 0 || whiteEdge > 0)
-        {
-            ctx.DrawRectangle(new LinearGradientBrush
-            {
-                StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
-                EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
-                GradientStops = new GradientStops
-                {
-                    new(Color.FromArgb(0, 255, 255, 255), 0.0),
-                    new(Color.FromArgb(whiteEdge, 255, 255, 255), 0.15),
-                    new(Color.FromArgb(whiteCenter, 255, 255, 255), 0.5),
-                    new(Color.FromArgb(whiteEdge, 255, 255, 255), 0.85),
-                    new(Color.FromArgb(0, 255, 255, 255), 1.0),
-                }
-            }, null, rect);
-        }
-
-        if (blackCenter > 0 || blackEdge > 0)
-        {
-            ctx.DrawRectangle(new LinearGradientBrush
-            {
-                StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
-                EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
-                GradientStops = new GradientStops
-                {
-                    new(Color.FromArgb(0, 0, 0, 0), 0.0),
-                    new(Color.FromArgb(blackEdge, 0, 0, 0), 0.2),
-                    new(Color.FromArgb(blackCenter, 0, 0, 0), 0.5),
-                    new(Color.FromArgb(blackEdge, 0, 0, 0), 0.8),
-                    new(Color.FromArgb(0, 0, 0, 0), 1.0),
-                }
-            }, null, rect);
-        }
+        ctx.DrawRectangle(Vertical(
+            (White(0), 0.0),
+            (White(12), 0.5),
+            (White(22), 1.0)), null, new Rect(body.X, body.Bottom - reflH, body.Width, reflH));
     }
 
     // ── Layer 5: Metallic terminal cap ───────────────────────────
@@ -414,19 +300,13 @@ internal class BatteryIndicatorControl : Control
         var termCornerR = Math.Min(termW * 0.35, termH * 0.25);
 
         // Metallic cylinder gradient
-        var metalBrush = new LinearGradientBrush
-        {
-            StartPoint = RelStart, EndPoint = RelEnd,
-            GradientStops = new GradientStops
-            {
-                new(p.MetalTop, 0.0),
-                new(p.MetalHighlight, 0.12),
-                new(p.MetalUpper, 0.30),
-                new(p.MetalMid, 0.50),
-                new(p.MetalLower, 0.70),
-                new(p.MetalBottom, 1.0),
-            }
-        };
+        var metalBrush = Vertical(
+            (p.MetalTop, 0.0),
+            (p.MetalHighlight, 0.12),
+            (p.MetalUpper, 0.30),
+            (p.MetalMid, 0.50),
+            (p.MetalLower, 0.70),
+            (p.MetalBottom, 1.0));
 
         var metalPen = new Pen(new SolidColorBrush(p.MetalEdge), 0.8);
         ctx.DrawRectangle(metalBrush, metalPen, termRect, termCornerR, termCornerR);
@@ -434,18 +314,12 @@ internal class BatteryIndicatorControl : Control
         // Specular highlight stripe
         var highlightW = termW * 0.5;
         var highlightRect = new Rect(x + (termW - highlightW) / 2, termY + 1, highlightW, termH - 2);
-        ctx.DrawRectangle(new LinearGradientBrush
-        {
-            StartPoint = RelStart, EndPoint = RelEnd,
-            GradientStops = new GradientStops
-            {
-                new(Color.FromArgb(50, 255, 255, 255), 0.0),
-                new(Color.FromArgb(20, 255, 255, 255), 0.3),
-                new(Color.FromArgb(0, 255, 255, 255), 0.6),
-                new(Color.FromArgb(8, 255, 255, 255), 0.85),
-                new(Color.FromArgb(18, 255, 255, 255), 1.0),
-            }
-        }, null, highlightRect, termCornerR * 0.5, termCornerR * 0.5);
+        ctx.DrawRectangle(Vertical(
+            (White(50), 0.0),
+            (White(20), 0.3),
+            (White(0), 0.6),
+            (White(8), 0.85),
+            (White(18), 1.0)), null, highlightRect, termCornerR * 0.5, termCornerR * 0.5);
     }
 
     // ── Layer 6: Status badge ────────────────────────────────────
@@ -454,8 +328,8 @@ internal class BatteryIndicatorControl : Control
     {
         var cx = bodyRect.Width * 0.5;
         var cy = bodyRect.Bottom - radius * 0.45;
-        var shadowBrush = new SolidColorBrush(Color.FromArgb(p.BadgeShadowAlpha, 0, 0, 0));
-        var badgeColor = GetBadgeColor();
+        var shadowBrush = new SolidColorBrush(Black(p.BadgeShadowAlpha));
+        var badgeColor = IsCharging ? AppGreen : GetFillColor(Percentage);
         const double shadowOff = 1.5;
 
         if (IsLowOrCritical)
@@ -492,7 +366,7 @@ internal class BatteryIndicatorControl : Control
 
     private void DrawCircleBadge(DrawingContext ctx, double cx, double cy, double r, Color color)
     {
-        var pen = new Pen(new SolidColorBrush(Color.FromArgb(200, 255, 255, 255)), 1.5);
+        var pen = new Pen(new SolidColorBrush(White(200)), 1.5);
         ctx.DrawEllipse(new SolidColorBrush(color), pen, new Point(cx, cy), r, r);
 
         if (IsCharging)
@@ -503,7 +377,7 @@ internal class BatteryIndicatorControl : Control
 
     private void DrawTriangleBadge(DrawingContext ctx, double cx, double cy, double r, Color color)
     {
-        var pen = new Pen(new SolidColorBrush(Color.FromArgb(200, 255, 255, 255)), 1.5)
+        var pen = new Pen(new SolidColorBrush(White(200)), 1.5)
             { LineJoin = PenLineJoin.Round };
         DrawTriangle(ctx, cx, cy, r, new SolidColorBrush(color), pen);
 
@@ -557,14 +431,6 @@ internal class BatteryIndicatorControl : Control
 
     private bool IsLowOrCritical => Percentage < 40 && !IsCharging;
 
-    private Color GetBadgeColor() => IsCharging ? AppGreen : Percentage switch
-    {
-        >= 60 => AppGreen,
-        >= 40 => BadgeBlue,
-        >= 15 => BadgeAmber,
-        _     => BadgeRed,
-    };
-
     private static Color GetFillColor(double pct) => pct switch
     {
         >= 60 => AppGreen,
@@ -580,19 +446,6 @@ internal class BatteryIndicatorControl : Control
     private static readonly Color BadgeAmber = Color.FromRgb(225, 168, 32);
     private static readonly Color BadgeRed   = Color.FromRgb(220, 55, 42);
     private static readonly SolidColorBrush BoltGoldBrush = new(Color.FromRgb(0xFF, 0xD7, 0x60));
-
-    private static Color Lighten(Color c, double amt) => Color.FromRgb(
-        (byte)Math.Min(255, c.R + (255 - c.R) * amt),
-        (byte)Math.Min(255, c.G + (255 - c.G) * amt),
-        (byte)Math.Min(255, c.B + (255 - c.B) * amt));
-
-    private static Color Darken(Color c, double amt) => Color.FromRgb(
-        (byte)(c.R * (1 - amt)),
-        (byte)(c.G * (1 - amt)),
-        (byte)(c.B * (1 - amt)));
-
-    private static readonly RelativePoint RelStart = new(0, 0, RelativeUnit.Relative);
-    private static readonly RelativePoint RelEnd = new(0, 1, RelativeUnit.Relative);
 
     // ── Theme palettes ───────────────────────────────────────────
 
