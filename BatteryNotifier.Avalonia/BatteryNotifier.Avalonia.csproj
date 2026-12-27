@@ -60,6 +60,17 @@
         <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
     </PropertyGroup>
 
+    <PropertyGroup>
+        <IsWindowsTarget Condition="$([MSBuild]::IsOSPlatform('Windows')) OR $(RuntimeIdentifier.StartsWith('win'))">true</IsWindowsTarget>
+    </PropertyGroup>
+
+    <!-- BatteryNotifier.Core's own root descriptor does not flow across the project reference into
+         this executable's trim step, so the WMI power watcher threw MissingMethodException on
+         WbemDefPath at runtime despite that descriptor existing. Root it here too. -->
+    <ItemGroup Condition="'$(IsWindowsTarget)' == 'true'">
+        <TrimmerRootDescriptor Include="..\BatteryNotifier.Core\ILLink.Descriptors.Windows.xml" />
+    </ItemGroup>
+
     <ItemGroup>
         <!-- Embed all assets as Avalonia resources, except platform icon files that need to be on disk -->
         <AvaloniaResource Include="Assets\**" Exclude="Assets\battery-notifier-logo.icns" />
