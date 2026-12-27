@@ -82,14 +82,11 @@ public static class AudioDecode
 
     public static IEnumerable<float> ReadMp3Mono(string path, out int sampleRate)
     {
-        using (var start = File.OpenRead(path))
-        {
-            Span<byte> id = stackalloc byte[4];
-            if (start.ReadAtLeast(id, id.Length, throwOnEndOfStream: false) == id.Length && id.SequenceEqual("RIFF"u8))
-                throw new InvalidDataException("NLayer can loop forever on a RIFF file, so a WAV file named .mp3 is refused.");
-        }
+        var bytes = File.ReadAllBytes(path);
+        if (bytes.AsSpan().StartsWith("RIFF"u8))
+            throw new InvalidDataException("NLayer can loop forever on a RIFF file, so a WAV file named .mp3 is refused.");
 
-        var file = new MpegFile(path);
+        var file = new MpegFile(new MemoryStream(bytes));
         sampleRate = file.SampleRate;
         return MixMp3(file);
     }

@@ -94,6 +94,21 @@ public partial class UntrustedInputProperties
                 finally { File.Delete(path); }
             }, iter: 300);
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    [InlineData(4000)]
+    public void Flash_FromABrokenMp3_LeavesTheFileClosed(int length)
+    {
+        var path = Path.ChangeExtension(Path.GetTempFileName(), ".mp3");
+        File.WriteAllBytes(path, new byte[length]);
+
+        Assert.Null(FlashSequenceGenerator.Generate(path));
+
+        File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose();
+        File.Delete(path);
+    }
+
     private static Gen<T> AnyOf<T>(params T[] values) => Gen.Int[0, values.Length - 1].Select(i => values[i]);
 
     private static string Describe(BatteryAlert a) => $"{a.Id}|{a.Label}|{a.LowerBound}|{a.UpperBound}|{a.IsEnabled}|{a.FlashColor}";
