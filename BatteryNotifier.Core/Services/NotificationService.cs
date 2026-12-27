@@ -12,147 +12,124 @@ public sealed class NotificationService : IDisposable
 
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("NotificationService");
 
-    private readonly Dictionary<string, NotificationMessageEventArgs> _pendingNotifications =
-        new Dictionary<string, NotificationMessageEventArgs>(StringComparer.OrdinalIgnoreCase);
-    private readonly object _pendingLock = new object();
-
+    private readonly Dictionary<string, NotificationMessageEventArgs> _pending = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Lock _lock = new();
     private Timer? _flushTimer;
-    private readonly object _flushTimerLock = new object();
-
-    internal TimeSpan ThrottleInterval { get; set; } = TimeSpan.FromSeconds(2);
-
-    private readonly object _lastNotificationTimeLock = new object();
     private DateTime _lastNotificationTime = DateTime.MinValue;
-
     private bool _disposed;
-    private volatile bool _paused;
-
-    public event EventHandler<NotificationMessageEventArgs>? NotificationReceived;
-
-    private NotificationService() { }
-
+    private bool _paused;
     private DateTime _pausedAt;
     private TimeSpan? _pauseDuration;
 
+    internal TimeSpan ThrottleInterval { get; set; } = TimeSpan.FromSeconds(2);
+
+    public event EventHandler<NotificationMessageEventArgs>? NotificationReceived;
+
     public event Action<bool>? PausedChanged;
+
+    private NotificationService() { }
 
     public void PauseNotifications(TimeSpan? duration)
     {
-        _paused = true;
-        _pausedAt = DateTime.UtcNow;
-        _pauseDuration = duration;
+        lock (_lock)
+        {
+            _paused = true;
+            _pausedAt = DateTime.UtcNow;
+            _pauseDuration = duration;
+            _pending.Clear();
+        }
         PausedChanged?.Invoke(true);
     }
 
     public void ResumeNotifications()
     {
-        _paused = false;
-        _pauseDuration = null;
+        lock (_lock)
+        {
+            _paused = false;
+            _pauseDuration = null;
+        }
         PausedChanged?.Invoke(false);
     }
 
-    public bool IsPaused => _paused;
+    public bool IsPaused { get { lock (_lock) return _paused; } }
 
-    public TimeSpan? PauseDuration => _pauseDuration;
+    public TimeSpan? PauseDuration { get { lock (_lock) return _pauseDuration; } }
 
-    public DateTime? PauseResumesAt => _paused && _pauseDuration is { } d ? _pausedAt + d : null;
-
-    private void AutoResumeIfExpired()
+    public DateTime? PauseResumesAt
     {
-        if (_paused && _pauseDuration is { } duration && (DateTime.UtcNow - _pausedAt) >= duration)
-        {
-            Logger.Information("Auto-resuming notifications after {Duration}", duration);
-            ResumeNotifications();
-        }
+        get { lock (_lock) return _paused && _pauseDuration is { } duration ? _pausedAt + duration : null; }
     }
 
     public void PublishNotification(NotificationMessageEventArgs notification)
     {
-        AutoResumeIfExpired();
-
-        if (_paused && notification.Priority < NotificationPriority.Critical)
+        if (PauseResumesAt is { } resumesAt && DateTime.UtcNow >= resumesAt)
         {
-            Logger.Debug("Notification dropped — notifications paused by user (tag={Tag})", notification.Tag);
-            return;
+            Logger.Information("Pause is over — resuming notifications");
+            ResumeNotifications();
         }
 
-        var tag = notification.Tag ?? "default";
-
-        DateTime lastTime;
-        lock (_lastNotificationTimeLock) { lastTime = _lastNotificationTime; }
-
-        if (DateTime.UtcNow - lastTime < ThrottleInterval && notification.Priority < NotificationPriority.Critical)
+        lock (_lock)
         {
-            lock (_pendingLock) { _pendingNotifications[tag] = notification; }
-            ScheduleFlush();
-            return;
+            if (notification.Priority < NotificationPriority.Critical)
+            {
+                if (_paused)
+                {
+                    Logger.Debug("Notification dropped — notifications paused by user (tag={Tag})", notification.Tag);
+                    return;
+                }
+
+                if (DateTime.UtcNow - _lastNotificationTime < ThrottleInterval)
+                {
+                    _pending[notification.Tag ?? "default"] = notification;
+                    if (!_disposed)
+                        _flushTimer ??= new Timer(_ => FlushPendingNotifications(), null, ThrottleInterval, Timeout.InfiniteTimeSpan);
+                    return;
+                }
+            }
+            _lastNotificationTime = DateTime.UtcNow;
         }
 
         Emit(notification);
     }
 
-    public void ResetAllTrackers() => ClearPendingNotifications();
-
-    private void ScheduleFlush()
+    public void FlushPendingNotifications()
     {
-        lock (_flushTimerLock)
+        NotificationMessageEventArgs? highest;
+        lock (_lock)
         {
-            if (_flushTimer != null) return;
+            _flushTimer?.Dispose();
+            _flushTimer = null;
 
-            _flushTimer = new Timer(_ =>
-            {
-                FlushPendingNotifications();
-                lock (_flushTimerLock)
-                {
-                    _flushTimer?.Dispose();
-                    _flushTimer = null;
-                }
-            }, null, (int)ThrottleInterval.TotalMilliseconds, Timeout.Infinite);
+            highest = _pending.Values.MaxBy(n => n.Priority);
+            if (highest == null) return;
+
+            _pending.Clear();
+            _lastNotificationTime = DateTime.UtcNow;
         }
+
+        Emit(highest);
     }
 
     private void Emit(NotificationMessageEventArgs notification)
     {
-        lock (_lastNotificationTimeLock) { _lastNotificationTime = DateTime.UtcNow; }
-
         Logger.Information("Emitting notification: tag={Tag} message={Message}", notification.Tag, notification.Message);
         NotificationReceived?.Invoke(this, notification);
     }
 
-    public void FlushPendingNotifications()
-    {
-        lock (_pendingLock)
-        {
-            if (_pendingNotifications.Count == 0) return;
-
-            var highest = _pendingNotifications.Values.MaxBy(n => n.Priority);
-            if (highest != null)
-                Emit(highest);
-
-            _pendingNotifications.Clear();
-        }
-    }
-
     public void ClearPendingNotifications()
     {
-        lock (_pendingLock)
-        {
-            _pendingNotifications.Clear();
-        }
+        lock (_lock) _pending.Clear();
     }
 
     public void Dispose()
     {
-        lock (_flushTimerLock)
+        lock (_lock)
         {
-            if (_disposed) return;
             _disposed = true;
-
             _flushTimer?.Dispose();
             _flushTimer = null;
+            _pending.Clear();
         }
-
-        ClearPendingNotifications();
 
         NotificationReceived = null;
     }

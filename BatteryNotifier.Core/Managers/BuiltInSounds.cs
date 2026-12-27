@@ -77,7 +77,16 @@ public static class BuiltInSounds
             return path;
 
         var samples = RepeatToFill(generator());
-        WriteWav(path, samples);
+        var unfinished = $"{path}.{Guid.NewGuid():N}.tmp";
+        WriteWav(unfinished, samples);
+        try
+        {
+            File.Move(unfinished, path);
+        }
+        catch (IOException) when (File.Exists(path))
+        {
+            File.Delete(unfinished);
+        }
         return path;
     }
 

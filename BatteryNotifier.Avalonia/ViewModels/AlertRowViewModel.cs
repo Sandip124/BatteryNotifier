@@ -268,8 +268,10 @@ public sealed class AlertRowViewModel : ViewModelBase, IDisposable
     public void Dispose()
     {
         if (_disposed) return;
-        _editSave.Dispose();
         _disposed = true;
+        _editSave.Dispose();
+        if (_alert.Label != _label || _alert.LowerBound != _lowerBound || _alert.UpperBound != _upperBound)
+            SyncAndSave();
     }
 }
 

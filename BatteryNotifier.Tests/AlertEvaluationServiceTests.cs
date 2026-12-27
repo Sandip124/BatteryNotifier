@@ -166,45 +166,31 @@ public class AlertEvaluationServiceTests
     }
 
     [Fact]
-    public void IgnoredDismissal_ResetsEscalation_ForEagerReminders()
+    public void IgnoredAlert_ComesBackAfterTwoFiveTenAndFifteenMinutes() =>
+        Assert.Equal([2, 5, 10, 15, 15], MinutesBetweenReminders(level: 30, closedByUser: false));
+
+    [Theory]
+    [InlineData(30, 30)]
+    [InlineData(15, 15)]
+    [InlineData(10, 5)]
+    public void ClosedAlert_StaysQuietLonger(int level, int minutes) =>
+        Assert.Equal(Enumerable.Repeat(minutes, 5), MinutesBetweenReminders(level, closedByUser: true));
+
+    private static List<int> MinutesBetweenReminders(int level, bool closedByUser)
     {
         var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var svc = CreateService();
         svc.Clock = () => now;
         var alerts = new[] { MakeAlert(0, 40) };
-
-        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline);
-        now = now.AddMinutes(3);
-        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline);
-
-        svc.RecordDismissal("test1", userInitiated: false);
-
-        now = now.AddMinutes(3);
-        var triggered = svc.EvaluateAlerts(alerts, 30,
-            BatteryPowerLineStatus.Offline);
-
-        Assert.Single(triggered);
-    }
-
-    [Fact]
-    public void UserDismissal_KeepsEscalation_LongerBackoff()
-    {
-        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        var svc = CreateService();
-        svc.Clock = () => now;
-        var alerts = new[] { MakeAlert(0, 40) };
-
-        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline);
-        now = now.AddMinutes(3);
-        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline);
-
-        svc.RecordDismissal("test1", userInitiated: true);
-
-        now = now.AddMinutes(3);
-        var triggered = svc.EvaluateAlerts(alerts, 30,
-            BatteryPowerLineStatus.Offline);
-
-        Assert.Empty(triggered);
+        var waits = new List<int>();
+        for (int waited = 0; waits.Count < 6; waited++, now = now.AddMinutes(1))
+        {
+            if (svc.EvaluateAlerts(alerts, level, BatteryPowerLineStatus.Offline).Count == 0) continue;
+            if (closedByUser) svc.RecordClosedByUser("test1");
+            waits.Add(waited);
+            waited = 0;
+        }
+        return waits[1..];
     }
 
     [Fact]

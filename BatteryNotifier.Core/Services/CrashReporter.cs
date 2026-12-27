@@ -184,19 +184,23 @@ public static class CrashReporter
         var timeout = TimeSpan.FromSeconds(1);
 
         text = Regex.Replace(text, @"<[^>]+>", "", RegexOptions.None, timeout);
+        text = text.Replace("<", "<\u200B", StringComparison.Ordinal);
 
         text = Regex.Replace(text, @"\[([^\]]*)\]\(([^)]*)\)", "⟦$1⟧($2)", RegexOptions.None, timeout);
 
         text = Regex.Replace(text, @"!\[([^\]]*)\]\(([^)]*)\)", "⟦img:$1⟧($2)", RegexOptions.None, timeout);
 
-        var urlRegex = new Regex(@"https?://\S+", RegexOptions.None, timeout);
+        text = text.Replace("](", "]\u200B(", StringComparison.Ordinal);
+
+        var urlRegex = new Regex(@"(https?://|www\.)\S*", RegexOptions.IgnoreCase, timeout);
         text = urlRegex.Replace(text, match =>
         {
             var url = match.Value;
             if (url.StartsWith(Constants.SourceRepositoryUrl, StringComparison.OrdinalIgnoreCase))
                 return url;
             // GitHub: a zero-width space stops a URL from becoming a link.
-            return url.Replace("://", ":/\u200B/", StringComparison.Ordinal);
+            return url.Replace("://", ":/\u200B/", StringComparison.Ordinal)
+                .Replace("www.", "www\u200B.", StringComparison.OrdinalIgnoreCase);
         });
 
         return text;

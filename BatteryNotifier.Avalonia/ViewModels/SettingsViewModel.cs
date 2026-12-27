@@ -95,7 +95,7 @@ public sealed class SettingsViewModel : ViewModelBase, IDisposable
         if (rangeChanged)
         {
             Logger.Information("Alert range changed — resetting notification trackers and forcing re-check");
-            NotificationService.Instance.ResetAllTrackers();
+            NotificationService.Instance.ClearPendingNotifications();
             AlertEvaluationService.Instance.ResetAll();
 
             try { BatteryMonitorService.Instance.ForceCheck(); }
@@ -210,5 +210,6 @@ public sealed class SettingsViewModel : ViewModelBase, IDisposable
             catch { }
         }
         _volumeSave.Dispose();
+        _settings.Save();
     }
 }

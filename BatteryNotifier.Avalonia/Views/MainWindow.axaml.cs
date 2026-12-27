@@ -38,7 +38,7 @@ public partial class MainWindow : Window
     private const int TrayMargin = 8;
     private INotifyPropertyChanged? _subscribedViewModel;
     private MainWindowViewModel? _subscribedMainVm;
-    private bool _isSettingsAnimating;
+    private IDisposable? _settingsAnimation;
 
     private const int AutoHideGraceMs = 150;
     private const int TopmostBumpMs = 200;
@@ -197,37 +197,29 @@ public partial class MainWindow : Window
 
     private void AnimateSettingsOpen()
     {
-        if (_isSettingsAnimating) return;
-        _isSettingsAnimating = true;
+        _settingsAnimation?.Dispose();
 
         SettingsContent.Transitions = MakeSettingsTransitions(new CubicEaseOut());
         SettingsContent.Opacity = 0;
         SettingsContent.RenderTransform = SettingsOffScreen;
         SettingsContent.IsVisible = true;
 
-        DispatcherTimer.RunOnce(() =>
+        _settingsAnimation = DispatcherTimer.RunOnce(() =>
         {
             SettingsContent.Opacity = 1;
             SettingsContent.RenderTransform = SettingsOnScreen;
         }, TimeSpan.FromMilliseconds(16));
-
-        DispatcherTimer.RunOnce(() => _isSettingsAnimating = false, SettingsAnimDuration);
     }
 
     private void AnimateSettingsClose()
     {
-        if (_isSettingsAnimating) return;
-        _isSettingsAnimating = true;
+        _settingsAnimation?.Dispose();
 
         SettingsContent.Transitions = MakeSettingsTransitions(new CubicEaseIn());
         SettingsContent.Opacity = 0;
         SettingsContent.RenderTransform = SettingsOffScreen;
 
-        DispatcherTimer.RunOnce(() =>
-        {
-            SettingsContent.IsVisible = false;
-            _isSettingsAnimating = false;
-        }, SettingsAnimDuration);
+        _settingsAnimation = DispatcherTimer.RunOnce(() => SettingsContent.IsVisible = false, SettingsAnimDuration);
     }
 
     // Linux: a minimized window still reports IsVisible, so use this to ask whether the user can see it.

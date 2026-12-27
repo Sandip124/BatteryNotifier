@@ -6,7 +6,7 @@ namespace BatteryNotifier.Core.Managers
     {
         private readonly SoundManager _soundManager = new();
 
-        public async Task PlayAlertSoundAsync(NotificationMessageEventArgs notification, Action onSoundStarted)
+        public async Task PlayAlertSoundAsync(NotificationMessageEventArgs notification, Action onSoundStarted, CancellationToken cancellation)
         {
             var settings = AppSettings.Instance;
             var sound = settings.Alerts.Find(a => a.Id == notification.Tag)?.Sound;
@@ -19,10 +19,8 @@ namespace BatteryNotifier.Core.Managers
             await _soundManager.PlaySoundAsync(sound, loop: true,
                 durationMs: Constants.NotificationDurationMs,
                 volumePercent: settings.AlertVolume,
-                onStarted: onSoundStarted).ConfigureAwait(false);
+                onStarted: onSoundStarted, cancellation: cancellation).ConfigureAwait(false);
         }
-
-        public void StopSound() => _soundManager.StopSound();
 
         public void Dispose() => _soundManager.Dispose();
     }

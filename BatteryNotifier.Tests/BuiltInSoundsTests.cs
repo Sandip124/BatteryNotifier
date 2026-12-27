@@ -57,6 +57,19 @@ public class BuiltInSoundsTests
     }
 
     [Fact]
+    public void ASoundThatTwoCallersNeedAtOnce_IsNeverReadHalfWritten()
+    {
+        for (var round = 0; round < 10; round++)
+        {
+            File.Delete(BuiltInSounds.Resolve("builtin:Beacon")!);
+            var sizes = new long[8];
+            Parallel.For(0, sizes.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 },
+                i => sizes[i] = new FileInfo(BuiltInSounds.Resolve("builtin:Beacon")!).Length);
+            Assert.Single(sizes.Distinct());
+        }
+    }
+
+    [Fact]
     public void Names_ContainsAllBuiltInSounds()
     {
         var names = BuiltInSounds.Names;

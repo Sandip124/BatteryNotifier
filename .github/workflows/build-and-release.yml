@@ -20,6 +20,14 @@ env:
   APP_ID: com.batterynotifier.app
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Check the notification model
+        run: ./verification/verify.sh
+
   build:
     strategy:
       matrix:
@@ -58,6 +66,13 @@ jobs:
 
       - name: Test
         run: dotnet test --configuration Release --no-build --verbosity normal
+
+      - name: Upload screenshots from the UI tests
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: screenshots-${{ matrix.rid }}
+          path: TestResults/screenshots
 
       - name: Publish
         run: >
@@ -111,8 +126,8 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :CFBundleExecutable string BatteryNotifier" "$APP_BUNDLE/Contents/Info.plist" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :CFBundlePackageType string APPL" "$APP_BUNDLE/Contents/Info.plist" 2>/dev/null || true
 
-      # ── Windows: Sign executable ──
-      - name: Sign Windows executable
+      # ── Windows: Sign every program file. Smart App Control also blocks unsigned DLLs ──
+      - name: Sign Windows files
         if: startsWith(matrix.rid, 'win-') && startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
@@ -136,11 +151,16 @@ jobs:
             $cert = [System.Convert]::FromBase64String($env:WINDOWS_CERTIFICATE)
             [System.IO.File]::WriteAllBytes($certPath, $cert)
 
-            $exePath = (Get-ChildItem -Path "./publish/${{ matrix.artifact }}" -Filter "BatteryNotifier.exe" -Recurse | Select-Object -First 1).FullName
-            if (-not $exePath) { throw "BatteryNotifier.exe not found in publish output" }
+            $unsigned = @(Get-ChildItem -Path "./publish/${{ matrix.artifact }}" -Recurse -Include *.exe, *.dll |
+              Where-Object { (Get-AuthenticodeSignature $_.FullName).Status -ne "Valid" } |
+              Select-Object -ExpandProperty FullName)
+            if (-not ($unsigned -like "*BatteryNotifier.exe")) { throw "BatteryNotifier.exe not found in publish output" }
 
-            & $signtool sign /f $certPath /p $env:WINDOWS_CERTIFICATE_PASSWORD /tr https://timestamp.digicert.com /td sha256 /fd sha256 $exePath
-            if ($LASTEXITCODE -ne 0) { throw "signtool exited with code $LASTEXITCODE" }
+            for ($i = 0; $i -lt $unsigned.Count; $i += 50) {
+              $batch = $unsigned[$i..([Math]::Min($i + 49, $unsigned.Count - 1))]
+              & $signtool sign /f $certPath /p $env:WINDOWS_CERTIFICATE_PASSWORD /tr https://timestamp.digicert.com /td sha256 /fd sha256 $batch
+              if ($LASTEXITCODE -ne 0) { throw "signtool exited with code $LASTEXITCODE" }
+            }
           } finally {
             if (Test-Path $certPath) { Remove-Item $certPath -Force }
           }
@@ -233,8 +253,18 @@ jobs:
       - name: Velopack pack (Windows)
         if: startsWith(matrix.rid, 'win-')
         shell: bash
+        env:
+          WINDOWS_CERTIFICATE: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.WINDOWS_CERTIFICATE || '' }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
-          vpk pack \
+          signing=()
+          if [[ -n "$WINDOWS_CERTIFICATE" ]]; then
+            trap 'rm -f "$RUNNER_TEMP/certificate.pfx"' EXIT
+            base64 -d <<< "$WINDOWS_CERTIFICATE" > "$RUNNER_TEMP/certificate.pfx"
+            signing=(--signParams "/f \"$RUNNER_TEMP/certificate.pfx\" /p \"$WINDOWS_CERTIFICATE_PASSWORD\" /tr https://timestamp.digicert.com /td sha256 /fd sha256")
+          fi
+
+          vpk pack "${signing[@]}" \
             --packId "${{ env.APP_NAME }}" \
             --packVersion "${{ steps.version.outputs.version }}" \
             --packDir "./publish/${{ matrix.artifact }}" \
@@ -338,7 +368,7 @@ jobs:
 
   # ── Create GitHub Release ──
   release:
-    needs: build
+    needs: [build, verify]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

@@ -16,7 +16,7 @@ public partial class PauseDurationSheet : UserControl
     private static readonly TransformOperations OnScreen = TransformOperations.Parse("translateY(0px)");
     private static readonly TimeSpan AnimationDuration = TimeSpan.FromMilliseconds(280);
 
-    private bool _isAnimating;
+    private IDisposable? _animation;
 
     public PauseDurationSheet()
     {
@@ -43,13 +43,13 @@ public partial class PauseDurationSheet : UserControl
 
     private void AnimateOpen()
     {
-        if (_isAnimating) return;
+        _animation?.Dispose();
 
         RootGrid.Opacity = 0;
         SheetPanel.RenderTransform = OffScreen;
         IsVisible = true;
 
-        DispatcherTimer.RunOnce(() =>
+        _animation = DispatcherTimer.RunOnce(() =>
         {
             RootGrid.Opacity = 1;
             SheetPanel.RenderTransform = OnScreen;
@@ -58,17 +58,12 @@ public partial class PauseDurationSheet : UserControl
 
     private void AnimateClose()
     {
-        if (_isAnimating) return;
-        _isAnimating = true;
+        _animation?.Dispose();
 
         RootGrid.Opacity = 0;
         SheetPanel.RenderTransform = OffScreen;
 
-        DispatcherTimer.RunOnce(() =>
-        {
-            IsVisible = false;
-            _isAnimating = false;
-        }, AnimationDuration);
+        _animation = DispatcherTimer.RunOnce(() => IsVisible = false, AnimationDuration);
     }
 
     private void Backdrop_PointerPressed(object? sender, PointerPressedEventArgs e)

@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
+using BatteryNotifier.Avalonia.Models;
 using BatteryNotifier.Avalonia.Services;
 using BatteryNotifier.Avalonia.ViewModels;
 using BatteryNotifier.Core.Services;
@@ -29,6 +30,9 @@ public partial class NotificationCard : Window
     private DispatcherTimer? _progressTimer;
     private DateTime _showTime;
     private bool _isDismissing;
+
+    public event Action? Silenced;
+    public event Action<bool>? Dismissed;
 
     public NotificationCard()
     {
@@ -99,7 +103,7 @@ public partial class NotificationCard : Window
             if (remaining <= 0)
             {
                 _progressTimer?.Stop();
-                _ = Dismiss(userInitiated: false);
+                _ = Dismiss(userInitiated: DataContext is NotificationCardViewModel { IsChoosingPause: true });
             }
         };
         _progressTimer.Start();
@@ -111,14 +115,14 @@ public partial class NotificationCard : Window
         _isDismissing = true;
 
         _progressTimer?.Stop();
+        Dismissed?.Invoke(userInitiated);
 
         CardBorder.Opacity = 0;
         CardBorder.RenderTransform = _hidden;
 
         await Task.Delay(AnimOutDuration).ConfigureAwait(true);
 
-        if (DataContext is NotificationCardViewModel vm)
-            vm.Dismiss(userInitiated);
+        Close();
     }
 
     private void ApplyAccentWash()
@@ -141,9 +145,26 @@ public partial class NotificationCard : Window
     private void DismissButton_Click(object? sender,
         global::Avalonia.Interactivity.RoutedEventArgs e) => _ = Dismiss(userInitiated: true);
 
+    private void PauseButton_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (DataContext is not NotificationCardViewModel vm) return;
+
+        vm.IsChoosingPause = true;
+        _showTime = DateTime.UtcNow;
+        Silenced?.Invoke();
+    }
+
+    private void PauseOption_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_isDismissing || sender is not Button { Tag: PauseOption option }) return;
+
+        _ = Dismiss(userInitiated: true);
+        NotificationService.Instance.PauseNotifications(option.Duration);
+    }
+
     private void Card_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (_isDismissing) return;
+        if (_isDismissing || DataContext is NotificationCardViewModel { IsChoosingPause: true }) return;
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if (_showTime != default && DateTime.UtcNow - _showTime < ClickSettleDelay) return;
 

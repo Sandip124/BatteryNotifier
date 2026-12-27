@@ -233,6 +233,7 @@ internal sealed class TrayIconService : IDisposable
 
     private void OnPausedStateChanged(bool paused)
     {
+        if (paused) _displayService?.DismissAll();
         global::Avalonia.Threading.Dispatcher.UIThread.Post(() => UpdatePauseMenuItem(paused));
     }
 

@@ -5,7 +5,7 @@ using BatteryNotifier.Core.Services;
 
 namespace BatteryNotifier.Tests;
 
-[Collection("AppSettings")]
+[Collection("SharedState")]
 public sealed class AppSettingsTests : IDisposable
 {
     private static string SettingsPath => Path.Combine(Constants.AppDataDirectory, "appsettings.json");

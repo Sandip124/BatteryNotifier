@@ -2,14 +2,13 @@ using BatteryNotifier.Core.Services;
 
 namespace BatteryNotifier.Tests;
 
-[Collection("NotificationService")]
+[Collection("SharedState")]
 public class NotificationServiceTests
 {
     private static NotificationService CreateService()
     {
         var svc = NotificationService.Instance;
         svc.ClearPendingNotifications();
-        svc.ResetAllTrackers();
         svc.ThrottleInterval = TimeSpan.Zero;
         return svc;
     }
@@ -102,7 +101,31 @@ public class NotificationServiceTests
     }
 
     [Fact]
-    public void ResetAllTrackers_DiscardsPendingNotifications()
+    public void Pause_DropsWhatIsStillQueued()
+    {
+        var svc = CreateService();
+        svc.PublishNotification(new NotificationMessageEventArgs { Message = "First", Tag = "A" });
+        svc.ThrottleInterval = TimeSpan.FromMinutes(10);
+        svc.PublishNotification(new NotificationMessageEventArgs { Message = "Queued", Tag = "B" });
+
+        var received = 0;
+        void Count(object? sender, NotificationMessageEventArgs message) => received++;
+        svc.NotificationReceived += Count;
+        try
+        {
+            svc.PauseNotifications(null);
+            svc.FlushPendingNotifications();
+            Assert.Equal(0, received);
+        }
+        finally
+        {
+            svc.NotificationReceived -= Count;
+            svc.ResumeNotifications();
+        }
+    }
+
+    [Fact]
+    public void ClearPendingNotifications_DiscardsThem()
     {
         var svc = CreateService();
         svc.PublishNotification(new NotificationMessageEventArgs { Message = "Initial", Tag = "Init" });
@@ -115,7 +138,7 @@ public class NotificationServiceTests
 
         try
         {
-            svc.ResetAllTrackers();
+            svc.ClearPendingNotifications();
             svc.FlushPendingNotifications();
 
             Assert.Equal(0, receivedCount);

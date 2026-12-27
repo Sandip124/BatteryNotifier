@@ -8,6 +8,8 @@ public static class ProcessRunner
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("ProcessRunner");
 
+    internal static Func<ProcessStartInfo, Process?> Launcher { get; set; } = Process.Start;
+
     public static void Open(string fileOrUrl)
     {
         if (OperatingSystem.IsWindows())
@@ -86,7 +88,7 @@ public static class ProcessRunner
     {
         try
         {
-            using var process = Process.Start(start);
+            using var process = Launcher(start);
         }
         catch (Exception ex)
         {

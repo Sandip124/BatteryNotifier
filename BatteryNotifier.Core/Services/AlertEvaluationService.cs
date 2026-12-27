@@ -1,7 +1,5 @@
-using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Models;
 using BatteryNotifier.Core.Providers;
-using Serilog;
 
 namespace BatteryNotifier.Core.Services;
 
@@ -9,8 +7,6 @@ public sealed class AlertEvaluationService
 {
     private static readonly Lazy<AlertEvaluationService> _instance = new(() => new AlertEvaluationService());
     public static AlertEvaluationService Instance => _instance.Value;
-
-    private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("AlertEvaluationService");
 
     private const int DebounceBuffer = 2;
 
@@ -33,6 +29,13 @@ public sealed class AlertEvaluationService
         _ => TimeSpan.FromMinutes(15),
     };
 
+    private static TimeSpan QuietAfterClose(int level) => level switch
+    {
+        <= 10 => TimeSpan.FromMinutes(5),
+        <= 20 => TimeSpan.FromMinutes(15),
+        _ => TimeSpan.FromMinutes(30),
+    };
+
     internal Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
 
     private sealed class AlertState
@@ -41,6 +44,7 @@ public sealed class AlertEvaluationService
         public int FireCount;
         public int LastFireLevel;
         public DateTime LastFireTime;
+        public DateTime? ClosedAt;
     }
 
     private readonly Dictionary<string, AlertState> _states = new(StringComparer.Ordinal);
@@ -86,6 +90,7 @@ public sealed class AlertEvaluationService
         state.FireCount++;
         state.LastFireLevel = currentLevel;
         state.LastFireTime = now;
+        state.ClosedAt = null;
         return true;
     }
 
@@ -111,11 +116,15 @@ public sealed class AlertEvaluationService
         {
             state.WasInside = false;
             state.FireCount = 0;
+            state.ClosedAt = null;
         }
     }
 
     private static bool ShouldRefire(AlertState state, int currentLevel, DateTime now)
     {
+        if (state.ClosedAt is { } closedAt)
+            return now - closedAt >= QuietAfterClose(currentLevel);
+
         if (state.LastFireLevel - currentLevel >= RapidDropStep)
             return true;
 
@@ -133,17 +142,12 @@ public sealed class AlertEvaluationService
             return _states.TryGetValue(alertId, out var s) ? Math.Max(0, s.FireCount - 1) : 0;
     }
 
-    public void RecordDismissal(string? alertId, bool userInitiated)
+    public void RecordClosedByUser(string alertId)
     {
-        if (userInitiated || string.IsNullOrEmpty(alertId)) return;
-
         lock (_lock)
         {
             if (_states.TryGetValue(alertId, out var state))
-            {
-                Logger.Debug("Alert {Id} ignored (timed out) — resetting escalation for eager reminders", alertId);
-                state.FireCount = 0;
-            }
+                state.ClosedAt = Clock();
         }
     }
 

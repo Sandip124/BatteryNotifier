@@ -492,7 +492,10 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void NavigateToSettings()
     {
+        _navigateCts?.Cancel();
+        var old = CurrentView;
         CurrentView = new SettingsViewModel(NavigateToMain);
+        old?.Dispose();
     }
 
     public event Action? SettingsCloseRequested;
@@ -511,7 +514,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
         try
         {
-            await Task.Delay(250, ct).ConfigureAwait(false);
+            await Task.Delay(250, ct).ConfigureAwait(true);
         }
         catch (OperationCanceledException ex)
         {
@@ -519,11 +522,9 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        Dispatcher.UIThread.Post(() =>
-        {
-            CurrentView = null;
-            old.Dispose();
-        });
+        if (CurrentView != old) return;
+        CurrentView = null;
+        old.Dispose();
     }
 
     public void Dispose()

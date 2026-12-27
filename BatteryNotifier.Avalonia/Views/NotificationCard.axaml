@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:BatteryNotifier.Avalonia.ViewModels"
+        xmlns:models="clr-namespace:BatteryNotifier.Avalonia.Models"
         xmlns:controls="clr-namespace:BatteryNotifier.Avalonia.Controls"
         x:Class="BatteryNotifier.Avalonia.Views.NotificationCard"
         x:DataType="vm:NotificationCardViewModel"
@@ -42,8 +43,9 @@
             <Panel>
                 <Border x:Name="AccentWash" CornerRadius="16,16,0,0" Opacity="0.1" />
 
-                <Grid ColumnDefinitions="*,Auto">
-                    <Grid Grid.Column="0" ColumnDefinitions="Auto,10,*" Margin="14,10,8,8">
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                    <Grid Grid.Column="0" ColumnDefinitions="Auto,10,*" Margin="14,10,8,8"
+                          IsVisible="{Binding !IsChoosingPause}">
                         <controls:GlassBadge Grid.Column="0"
                                 Width="58" Height="34"
                                 Text="{Binding BatteryPercent}"
@@ -64,10 +66,50 @@
                         </StackPanel>
                     </Grid>
 
+                    <StackPanel Grid.Column="0" Grid.ColumnSpan="2" VerticalAlignment="Center" Spacing="6" Margin="14,4,4,4"
+                                IsVisible="{Binding IsChoosingPause}">
+                        <TextBlock Text="Pause notifications for"
+                                   FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource AppForeground}" />
+                        <ItemsControl ItemsSource="{x:Static vm:NotificationCardViewModel.PauseOptions}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="4" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="models:PauseOption">
+                                    <Button Content="{Binding ShortLabel}"
+                                            Tag="{Binding}"
+                                            Click="PauseOption_Click"
+                                            Padding="8,6" FontSize="11.5"
+                                            CornerRadius="8"
+                                            Background="{DynamicResource AppSheetItemBg}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
                     <Button Grid.Column="1"
-                            Click="DismissButton_Click"
+                            Click="PauseButton_Click"
                             Theme="{StaticResource PrimaryButton}"
-                            Width="40" Height="38"
+                            Width="32" Height="38"
+                            VerticalAlignment="Center"
+                            CornerRadius="10"
+                            Padding="0"
+                            HorizontalContentAlignment="Center"
+                            VerticalContentAlignment="Center"
+                            ToolTip.Tip="Pause notifications"
+                            IsVisible="{Binding !IsChoosingPause}">
+                        <PathIcon Data="{StaticResource Icon.BellSlash}" Width="15" Height="15"
+                                  Foreground="{DynamicResource AppSubtleText}" />
+                    </Button>
+
+                    <Button Grid.Column="2"
+                            Click="DismissButton_Click"
+                            ToolTip.Tip="Close"
+                            Theme="{StaticResource PrimaryButton}"
+                            Width="32" Height="38"
                             VerticalAlignment="Center"
                             Margin="0,0,8,0"
                             CornerRadius="10"
@@ -91,7 +133,7 @@
                     CornerRadius="0,0,16,16"
                     ClipToBounds="True">
                 <Border x:Name="ProgressBar"
-                        Background="{Binding AccentColor}"
+                        Background="{Binding AccentBrush}"
                         HorizontalAlignment="Left"
                         CornerRadius="0,0,0,16"
                         Opacity="0.6" />

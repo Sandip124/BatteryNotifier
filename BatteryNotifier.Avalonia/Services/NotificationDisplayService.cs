@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -24,6 +25,9 @@ public sealed class NotificationDisplayService
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("NotificationDisplayService");
     private NotificationCard? _card;
+    private CancellationTokenSource? _playback;
+
+    internal event Action<NotificationCard>? CardShown;
 
     private readonly List<ScreenFlashOverlay> _flashOverlays = new();
     private string? _flashScreenSignature;
@@ -114,9 +118,11 @@ public sealed class NotificationDisplayService
         var color = DetermineColor(alert, level);
         var title = alert?.Label ?? Constants.AppName;
 
+        CloseCard();
         if (playSound && _notificationManager != null)
         {
-            _ = PlaySoundWithSyncedFlashAsync(notification, alert, color);
+            _playback = new CancellationTokenSource();
+            _ = PlaySoundWithSyncedFlashAsync(notification, alert, color, _playback.Token);
         }
         else
         {
@@ -124,12 +130,13 @@ public sealed class NotificationDisplayService
             FlashSequenceLibrary.Instance.EnsureGenerated(alert?.Sound);
         }
 
-        ShowCard(title, notification.Message, level, ColorToHex(color), dismissalTag, onClosed);
+        ShowCard(title, notification.Message, level, color, dismissalTag, onClosed);
     }
 
     private static readonly TimeSpan FlashSequenceReadyTimeout = TimeSpan.FromSeconds(3);
 
-    private async Task PlaySoundWithSyncedFlashAsync(NotificationMessageEventArgs notification, BatteryAlert? alert, Color color)
+    private async Task PlaySoundWithSyncedFlashAsync(NotificationMessageEventArgs notification, BatteryAlert? alert, Color color,
+        CancellationToken cancellation)
     {
         FlashSequence? sequence = null;
         if (AppSettings.Instance.ScreenFlashEnabled)
@@ -137,7 +144,11 @@ public sealed class NotificationDisplayService
             try
             {
                 sequence = await FlashSequenceLibrary.Instance.GetOrGenerateAsync(alert?.Sound)
-                    .WaitAsync(FlashSequenceReadyTimeout).ConfigureAwait(false);
+                    .WaitAsync(FlashSequenceReadyTimeout, cancellation).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
             }
             catch (TimeoutException)
             {
@@ -147,7 +158,10 @@ public sealed class NotificationDisplayService
         }
 
         await _notificationManager!.PlayAlertSoundAsync(notification,
-            onSoundStarted: () => Dispatcher.UIThread.Post(() => TriggerFlash(color, sequence))).ConfigureAwait(false);
+            onSoundStarted: () => Dispatcher.UIThread.Post(() =>
+            {
+                if (!cancellation.IsCancellationRequested) TriggerFlash(color, sequence);
+            }), cancellation).ConfigureAwait(false);
     }
 
     private void TriggerFlash(Color color, FlashSequence? sequence)
@@ -177,8 +191,6 @@ public sealed class NotificationDisplayService
         if (level <= 30) return AlertAccent.Amber;
         return AlertAccent.Green;
     }
-
-    private static string ColorToHex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
     private void ShowScreenFlash(Color color, FlashSequence? sequence,
         int durationMs = Constants.NotificationDurationMs)
@@ -272,23 +284,29 @@ public sealed class NotificationDisplayService
         return double.IsFinite(scaling) && scaling > 0 ? scaling : 1.0;
     }
 
-    private void ShowCard(string title, string message, int level, string accentColor,
+    private void ShowCard(string title, string message, int level, Color accentColor,
         string? dismissalTag = null, Action? onClosed = null)
     {
         try
         {
-            CloseCard();
-
-            var card = new NotificationCard();
-            var vm = new NotificationCardViewModel(
-                title, message, level, accentColor,
-                onDismiss: userInitiated => DismissNotification(card, dismissalTag, userInitiated));
-            card.DataContext = vm;
-            
-            if (onClosed != null)
-                card.Closed += (_, _) => onClosed();
+            var card = new NotificationCard { DataContext = new NotificationCardViewModel(title, message, level, accentColor) };
+            card.Silenced += () => SilenceIfCurrent(card);
+            card.Dismissed += userInitiated =>
+            {
+                SilenceIfCurrent(card);
+                if (userInitiated && !string.IsNullOrEmpty(dismissalTag))
+                    AlertEvaluationService.Instance.RecordClosedByUser(dismissalTag);
+            };
+            card.Closed += (_, _) =>
+            {
+                onClosed?.Invoke();
+                if (_card != card) return;
+                _card = null;
+                EfficiencyModeService.SetNotificationVisible(false);
+            };
 
             _card = card;
+            CardShown?.Invoke(card);
             EfficiencyModeService.SetNotificationVisible(true);
             card.SetAnchor(AppSettings.Instance.NotificationPosition);
             PositionCard();
@@ -300,29 +318,23 @@ public sealed class NotificationDisplayService
         }
     }
 
-    private void DismissNotification(NotificationCard card, string? dismissalTag = null, bool userInitiated = false)
+    private void SilenceIfCurrent(NotificationCard card)
     {
-        if (!Dispatcher.UIThread.CheckAccess())
-        {
-            Dispatcher.UIThread.Post(() => DismissNotification(card, dismissalTag, userInitiated));
-            return;
-        }
+        if (_card == card) Silence();
+    }
 
-        if (!string.IsNullOrEmpty(dismissalTag))
-            AlertEvaluationService.Instance.RecordDismissal(dismissalTag, userInitiated);
-
-        if (_card == card) CloseCard();
-        _notificationManager?.StopSound();
+    private void Silence()
+    {
+        _playback?.Cancel();
+        _playback?.Dispose();
+        _playback = null;
         ClearOverlays();
     }
 
     private void CloseCard()
     {
-        if (_card is not { } card) return;
-
-        _card = null;
-        card.Close();
-        EfficiencyModeService.SetNotificationVisible(false);
+        Silence();
+        _card?.Close();
     }
 
     public void DismissAll()
@@ -334,8 +346,6 @@ public sealed class NotificationDisplayService
         }
 
         CloseCard();
-        _notificationManager?.StopSound();
-        ClearOverlays();
     }
 
     private void ClearOverlays()
@@ -375,7 +385,7 @@ public sealed class NotificationDisplayService
         (int)Math.Round(card.Width * scaling),
         (int)Math.Round(card.Height * scaling));
 
-    private static PixelPoint ComputeCardPosition(PixelRect area, NotificationPosition position,
+    internal static PixelPoint ComputeCardPosition(PixelRect area, NotificationPosition position,
         PixelSize cardSize, int margin)
     {
         var (x, y) = ComputeUnclampedPosition(area, position, cardSize, margin);

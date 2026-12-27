@@ -233,7 +233,7 @@ public sealed class BatteryMonitorService : IDisposable
         }
 
         _logger.Information("Resetting notification trackers due to power line change");
-        NotificationService.Instance.ResetAllTrackers();
+        NotificationService.Instance.ClearPendingNotifications();
         AlertEvaluationService.Instance.ResetAll();
     }
 

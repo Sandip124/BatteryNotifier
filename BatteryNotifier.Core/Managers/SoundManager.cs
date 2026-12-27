@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Utils;
@@ -22,9 +23,11 @@ namespace BatteryNotifier.Core.Managers
 
         private readonly ILogger _logger;
         private readonly Lock _playLock = new();
-        private CancellationTokenSource? _cancellationTokenSource;
+        [SuppressMessage("Usage", "CA2213", Justification = "A sound that is still stopping releases it after Dispose.")]
+        private readonly SemaphoreSlim _onePlayer = new(1, 1);
+        [SuppressMessage("Usage", "CA2213", Justification = "PlayAfterCurrentStopsAsync creates and disposes it.")]
+        private CancellationTokenSource? _current;
         private Process? _currentProcess;
-        private bool _isPlaying;
         private volatile bool _disposed;
 
         public SoundManager()
@@ -33,7 +36,8 @@ namespace BatteryNotifier.Core.Managers
         }
 
         public async Task PlaySoundAsync(string? source, bool loop = false,
-            int durationMs = DefaultPlayDurationMs, int volumePercent = 100, Action? onStarted = null)
+            int durationMs = DefaultPlayDurationMs, int volumePercent = 100, Action? onStarted = null,
+            CancellationToken cancellation = default)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -54,19 +58,8 @@ namespace BatteryNotifier.Core.Managers
 
                 if (!ValidateSoundFile(resolvedPath)) return;
 
-                CancellationToken token;
-                lock (_playLock)
-                {
-                    if (_isPlaying) return;
-                    _isPlaying = true;
-
-                    _cancellationTokenSource?.CancelAsync();
-                    _cancellationTokenSource?.Dispose();
-                    _cancellationTokenSource = new CancellationTokenSource();
-                    token = _cancellationTokenSource.Token;
-                }
-
-                await Task.Run(() => PlaySound(resolvedPath, loop, durationMs, volumePercent, token, FireStarted), token).ConfigureAwait(false);
+                await PlayAfterCurrentStopsAsync(
+                    token => PlaySound(resolvedPath, loop, durationMs, volumePercent, token, FireStarted), cancellation).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -78,9 +71,29 @@ namespace BatteryNotifier.Core.Managers
             finally
             {
                 FireStarted();
+            }
+        }
+
+        private async Task PlayAfterCurrentStopsAsync(Action<CancellationToken> play, CancellationToken cancellation)
+        {
+            using var playback = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            lock (_playLock)
+            {
+                StopSound();
+                _current = playback;
+            }
+
+            try
+            {
+                await _onePlayer.WaitAsync(playback.Token).ConfigureAwait(false);
+                try { await Task.Run(() => play(playback.Token), playback.Token).ConfigureAwait(false); }
+                finally { _onePlayer.Release(); }
+            }
+            finally
+            {
                 lock (_playLock)
                 {
-                    _isPlaying = false;
+                    if (_current == playback) _current = null;
                 }
             }
         }
@@ -217,7 +230,7 @@ namespace BatteryNotifier.Core.Managers
                     return false;
                 }
             }
-            return true;
+            return process.ExitCode == 0;
         }
 
         private static void AddVolumeArgs(ProcessStartInfo psi, string command, int volumePercent)
@@ -394,7 +407,7 @@ namespace BatteryNotifier.Core.Managers
         {
             try
             {
-                _cancellationTokenSource?.Cancel();
+                lock (_playLock) _current?.Cancel();
                 KillProcess(_currentProcess);
 #if WINDOWS
                 _naudioDevice?.Stop();
@@ -429,12 +442,6 @@ namespace BatteryNotifier.Core.Managers
             _disposed = true;
 
             StopSound();
-            lock (_playLock)
-            {
-                _cancellationTokenSource?.Cancel();
-                _cancellationTokenSource?.Dispose();
-                _cancellationTokenSource = null;
-            }
 
             try { _currentProcess?.Dispose(); } catch { }
             _currentProcess = null;

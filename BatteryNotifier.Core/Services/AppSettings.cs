@@ -119,6 +119,7 @@ public sealed class AppSettings
         var settings = JsonSerializer.Deserialize(new MemoryStream(json), AppSettingsJsonContext.Default.AppSettings)
                        ?? throw new JsonException("Settings file holds null");
         settings.Alerts ??= [];
+        settings.Alerts.RemoveAll(alert => alert is null);
         return settings;
     }
 
