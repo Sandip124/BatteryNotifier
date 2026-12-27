@@ -86,6 +86,21 @@ jobs:
           -p:IncludeNativeLibrariesForSelfExtract=false
           --output ./publish/${{ matrix.artifact }}
 
+      # ── Windows: The uninstaller must leave nothing behind ──
+      - name: Check uninstall cleanup
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $startup = [Environment]::GetFolderPath('Startup')
+          $leftovers = "$env:APPDATA\BatteryNotifier", "$startup\BatteryNotifier.lnk", "$startup\BatteryNotifier.vbs"
+          New-Item -Force $leftovers[1], $leftovers[2], "$env:APPDATA\BatteryNotifier\Logs\app.log" | Out-Null
+
+          $hook = Start-Process "./publish/${{ matrix.artifact }}/BatteryNotifier.exe" "--veloapp-uninstall 1.0.0" -PassThru
+          if (-not $hook.WaitForExit(30000)) { $hook.Kill(); throw "The uninstall hook did not finish in 30 seconds" }
+
+          $left = $leftovers | Where-Object { Test-Path $_ }
+          if ($left) { throw "Uninstall left behind: $($left -join ', ')" }
+
       # ── Install Velopack CLI ──
       - name: Install Velopack CLI
         run: dotnet tool install -g vpk --version 0.0.1298

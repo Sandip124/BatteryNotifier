@@ -1,3 +1,4 @@
+using System.Security;
 using BatteryNotifier.Core.Logger;
 using Serilog;
 
@@ -71,52 +72,65 @@ public static class StartupManager
     {
         try
         {
-            var executablePath = GetExecutablePath();
-            var launchAgentsDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                "Library", "LaunchAgents");
-
-            if (!Directory.Exists(launchAgentsDir))
-            {
-                Directory.CreateDirectory(launchAgentsDir);
-            }
-
-            var plistPath = Path.Combine(launchAgentsDir, $"com.{AppName.ToLowerInvariant()}.plist");
-
+            // macOS: launchd reads this file at login. launchctl load would start a second instance now, and
+            // launchctl bootout would stop this one.
             if (enabled)
             {
-                var plistContent = $@"<?xml version=""1.0"" encoding=""UTF-8""?>
-<!DOCTYPE plist PUBLIC ""-//Apple//DTD PLIST 1.0//EN"" ""http://www.apple.com/DTDs/PropertyList-1.0.dtd"">
-<plist version=""1.0"">
-<dict>
-    <key>Label</key>
-    <string>com.{AppName.ToLowerInvariant()}</string>
-    <key>ProgramArguments</key>
-    <array>
-        <string>{executablePath}</string>
-    </array>
-    <key>RunAtLoad</key>
-    <true/>
-    <key>KeepAlive</key>
-    <false/>
-</dict>
-</plist>";
-
-                File.WriteAllText(plistPath, plistContent);
-                // macOS: launchd loads this file at login. launchctl load would start a second instance now.
+                Directory.CreateDirectory(Path.GetDirectoryName(MacLaunchAgentPath)!);
+                File.WriteAllText(MacLaunchAgentPath, MacLaunchAgent(GetExecutablePath(), MacLaunchAgentPath));
             }
             else
             {
-                if (File.Exists(plistPath))
-                {
-                    ExecuteCommand("launchctl", "bootout", $"gui/{GetUid()}", plistPath);
-                    File.Delete(plistPath);
-                }
+                File.Delete(MacLaunchAgentPath);
             }
         }
         catch (Exception ex)
         {
             Logger.Error(ex, "Failed to set macOS startup");
+        }
+    }
+
+    private static string MacLaunchAgentPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        "Library", "LaunchAgents", $"com.{AppName.ToLowerInvariant()}.plist");
+
+    // macOS: moving an app to the Trash runs none of its code, so the entry removes itself at the next login.
+    internal static string MacLaunchAgent(string executablePath, string agentPath) => $"""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>Label</key>
+            <string>com.{AppName.ToLowerInvariant()}</string>
+            <key>AssociatedBundleIdentifiers</key>
+            <string>com.batterynotifier.app</string>
+            <key>ProgramArguments</key>
+            <array>
+                <string>/bin/sh</string>
+                <string>-c</string>
+                <string>[ -x "$0" ] &amp;&amp; exec "$0"; rm -f "$1"</string>
+                <string>{SecurityElement.Escape(executablePath)}</string>
+                <string>{SecurityElement.Escape(agentPath)}</string>
+            </array>
+            <key>RunAtLoad</key>
+            <true/>
+        </dict>
+        </plist>
+        """;
+
+    public static void UpgradeOldEntry()
+    {
+        try
+        {
+            var isOld = OperatingSystem.IsWindows()
+                ? File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), $"{AppName}.vbs"))
+                : OperatingSystem.IsMacOS() && File.Exists(MacLaunchAgentPath)
+                    && !File.ReadAllText(MacLaunchAgentPath).Contains("/bin/sh", StringComparison.Ordinal);
+            if (isOld) SetStartup(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logger.Warning(ex, "Could not read the startup entry");
         }
     }
 
@@ -131,20 +145,6 @@ public static class StartupManager
         return System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty;
     }
 
-    private static void ExecuteCommand(string command, params string[] args)
-    {
-        var output = Utils.ProcessRunner.Run(command, args);
-        if (string.IsNullOrEmpty(output))
-            Logger.Debug("Executed {Command} (no output)", command);
-    }
-
-    private static string GetUid()
-    {
-        var output = Utils.ProcessRunner.Run("id", "-u").Trim();
-        return !string.IsNullOrEmpty(output) ? output
-            : Environment.GetEnvironmentVariable("UID") ?? "501";
-    }
-
     public static bool IsStartupEnabled()
     {
         try
@@ -155,7 +155,7 @@ public static class StartupManager
             }
             else if (OperatingSystem.IsMacOS())
             {
-                return IsMacStartupEnabled();
+                return File.Exists(MacLaunchAgentPath);
             }
         }
         catch (Exception ex)
@@ -177,23 +177,6 @@ public static class StartupManager
                 return true;
 
             return File.Exists(Path.Combine(startupDir, $"{AppName}.vbs"));
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool IsMacStartupEnabled()
-    {
-        try
-        {
-            var launchAgentsDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                "Library", "LaunchAgents");
-
-            var plistPath = Path.Combine(launchAgentsDir, $"com.{AppName.ToLowerInvariant()}.plist");
-            return File.Exists(plistPath);
         }
         catch
         {

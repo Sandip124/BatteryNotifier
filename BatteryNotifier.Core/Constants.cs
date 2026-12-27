@@ -37,8 +37,10 @@ public static class Constants
 
     public const int MaxProcessOutputLength = 32768;
 
+    // .NET: without DoNotVerify a missing folder gives an empty path, and the data lands in the working folder.
     public static string AppDataDirectory { get; internal set; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppName);
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+        AppName);
 
     public static string AppTempDirectory => Path.Combine(Path.GetTempPath(), AppName);
 

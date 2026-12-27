@@ -32,6 +32,14 @@ Grab the latest release from [GitHub Releases](https://github.com/Sandip124/Batt
 | Linux x64 | `BatteryNotifier-linux-x64.AppImage`, or `BatteryNotifier-linux-x64.tar.gz` |
 | Linux ARM64 | `BatteryNotifier-linux-arm64.AppImage`, or `BatteryNotifier-linux-arm64.tar.gz` |
 
+## Uninstall
+
+- **Windows, installer:** uninstall it in Settings > Apps. This also removes your settings, history and the startup entry.
+- **Windows, zip:** turn off **Launch at startup** first, then delete the app folder and `%APPDATA%\BatteryNotifier`.
+- **macOS:** move the app to the Trash. The startup entry removes itself at the next login. To remove your settings too,
+  delete `~/Library/Application Support/BatteryNotifier`. With Homebrew, `brew uninstall --zap battery-notifier` removes everything.
+- **Linux:** delete the app and `~/.config/BatteryNotifier`.
+
 ## Build from Source
 
 Requires [.NET 10 SDK](https://dotnet.microsoft.com/download).

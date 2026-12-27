@@ -58,7 +58,7 @@ public class App : Application
                     mainWindow.HideToTray();
             };
 
-            // macOS: do not call SetStartup here. launchctl would start a second instance.
+            StartupManager.UpgradeOldEntry();
 
             if (OperatingSystem.IsLinux())
             {

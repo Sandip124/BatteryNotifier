@@ -16,7 +16,10 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
-        VelopackApp.Build().Run();
+        var velopack = VelopackApp.Build();
+        if (OperatingSystem.IsWindows())
+            velopack.OnBeforeUninstallFastCallback(_ => Uninstaller.RemoveLeftovers());
+        velopack.Run();
 
         BatteryNotifierLoggerConfig.InitializeLogger();
         BatteryNotifierAppLogger.LogStartup();
