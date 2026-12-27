@@ -33,7 +33,7 @@ public sealed class AppSettings
 
     public bool ScreenFlashEnabled { get; set; } = true;
     
-    public int AlertVolume { get; set; } = 100;
+    public int AlertVolume { get; set; } = 50;
 
     public bool AcAlerts { get; set; } = true;
 

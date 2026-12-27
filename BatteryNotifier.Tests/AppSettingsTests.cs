@@ -25,7 +25,7 @@ public sealed class AppSettingsTests : IDisposable
         var settings = AppSettings.Load();
 
         Assert.Equal(ThemeMode.System, settings.ThemeMode);
-        Assert.Equal(100, settings.AlertVolume);
+        Assert.Equal(50, settings.AlertVolume);
         Assert.True(settings.LaunchAtStartup);
         Assert.Collection(settings.Alerts,
             full => Assert.Equal((80, 100, "builtin:Harp"), (full.LowerBound, full.UpperBound, full.Sound)),
