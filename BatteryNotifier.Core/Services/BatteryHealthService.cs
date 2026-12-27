@@ -17,53 +17,77 @@ public sealed class BatteryHealthService : IDisposable
     public static BatteryHealthService Instance => LazyInstance.Value;
 
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("BatteryHealthService");
-    private CancellationTokenSource? _cts;
+    private readonly Func<BatteryHealthInfo> _fetch;
+    private readonly SemaphoreSlim _wake = new(0);
+    private readonly CancellationTokenSource _cts = new();
+    private bool _started;
     private bool _disposed;
-    private bool _activePolling;
+    private volatile bool _activePolling;
 
     private static readonly TimeSpan BackgroundInterval = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan ActiveInterval = TimeSpan.FromSeconds(30);
 
+    internal TimeSpan FirstRetry { get; init; } = TimeSpan.FromSeconds(10);
+
     public BatteryHealthInfo? LatestHealth { get; private set; }
     public event EventHandler<BatteryHealthInfo>? HealthUpdated;
 
-    private BatteryHealthService()
+    private BatteryHealthService() : this(FetchHealthInfo) { }
+
+    internal BatteryHealthService(Func<BatteryHealthInfo> fetch) => _fetch = fetch;
+
+    public void Start()
     {
-        _cts = new CancellationTokenSource();
-        _ = RunPollingAsync(_cts.Token);
+        if (_started) return;
+        _started = true;
+        _ = Task.Run(() => RunPollingAsync(_cts.Token), _cts.Token);
     }
 
     public void SetActivePolling(bool active)
     {
         _activePolling = active;
+        if (active) _wake.Release();
     }
 
     private async Task RunPollingAsync(CancellationToken ct)
     {
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
-            Refresh();
-        }
-        catch (OperationCanceledException) { return; }
-        catch (Exception ex) { Logger.Warning(ex, "Initial health check failed"); }
-
-        while (!ct.IsCancellationRequested)
-        {
-            try
+            // Windows: the battery driver can still be starting when the app opens at login.
+            if (!TryRefresh())
             {
-                var interval = _activePolling ? ActiveInterval : BackgroundInterval;
-                await Task.Delay(interval, ct).ConfigureAwait(false);
-                Refresh();
+                await _wake.WaitAsync(FirstRetry, ct).ConfigureAwait(false);
+                TryRefresh();
             }
-            catch (OperationCanceledException) { break; }
-            catch (Exception ex) { Logger.Warning(ex, "Health poll failed"); }
+
+            while (true)
+            {
+                await _wake.WaitAsync(_activePolling ? ActiveInterval : BackgroundInterval, ct).ConfigureAwait(false);
+                TryRefresh();
+            }
+        }
+        catch (OperationCanceledException ex)
+        {
+            Logger.Verbose(ex, "Health polling stopped");
+        }
+    }
+
+    private bool TryRefresh()
+    {
+        try
+        {
+            return Refresh().HealthPercent.HasValue;
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "Health check failed");
+            return false;
         }
     }
 
     public BatteryHealthInfo Refresh()
     {
-        var info = FetchHealthInfo();
+        var info = _fetch();
         DetectCannotSustainLoad(info);
         LatestHealth = info;
         HealthUpdated?.Invoke(this, info);
@@ -566,9 +590,9 @@ public sealed class BatteryHealthService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _cts?.Cancel();
-        _cts?.Dispose();
-        _cts = null;
+        _cts.Cancel();
+        _cts.Dispose();
+        _wake.Dispose();
         HealthUpdated = null;
     }
 }
