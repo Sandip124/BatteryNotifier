@@ -27,7 +27,7 @@ public partial class AboutWindow : Window
 
         CloseButton.Click += (_, _) => Close();
         ViewSourceButton.Click += OnViewSource;
-        DiagnosticsButton.Click += (_, _) => Services.DiagnosticsCommand.Generate();
+        DiagnosticsButton.Click += (_, _) => Services.DiagnosticsCommand.Generate(this);
     }
 
     public void ShowStandalone()

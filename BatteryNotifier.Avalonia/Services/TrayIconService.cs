@@ -319,14 +319,12 @@ internal sealed class TrayIconService : IDisposable
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
             return;
 
-        if (desktop.MainWindow is not MainWindow mainWindow)
-            return;
-
+        var mainWindow = desktop.MainWindow as MainWindow;
         Logger.Debug("Tray icon clicked: onScreen={OnScreen} isVisible={IsVisible} state={State}",
-            mainWindow.IsOnScreen, mainWindow.IsVisible, mainWindow.WindowState);
+            mainWindow?.IsOnScreen, mainWindow?.IsVisible, mainWindow?.WindowState);
 
         // Linux: the window can be open behind others, so a click always raises it and never hides it.
-        if (mainWindow.IsOnScreen && !OperatingSystem.IsLinux())
+        if (mainWindow is { IsOnScreen: true } && !OperatingSystem.IsLinux())
             HideMainWindow();
         else
             ShowMainWindow();
@@ -346,8 +344,7 @@ internal sealed class TrayIconService : IDisposable
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
             return;
 
-        if (desktop.MainWindow is not MainWindow mainWindow)
-            return;
+        var mainWindow = App.MainWindowOf(desktop);
 
         EfficiencyModeService.SetWindowVisible(true);
 

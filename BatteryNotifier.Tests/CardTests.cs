@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.VisualTree;
 using BatteryNotifier.Avalonia.Models;
 using BatteryNotifier.Avalonia.Services;
+using BatteryNotifier.Avalonia.ViewModels;
 using BatteryNotifier.Avalonia.Views;
 using BatteryNotifier.Core.Managers;
 using BatteryNotifier.Core.Models;
@@ -31,6 +32,27 @@ public class CardTests
         Assert.True(NotificationService.Instance.IsPaused);
         Assert.Equal(TimeSpan.FromHours(1), NotificationService.Instance.PauseDuration);
         Assert.False(card.IsVisible);
+    });
+
+    [Fact]
+    public Task Card_AppearsInTheChosenCorner_BeforeTheWindowWasEverOpened() => UiDriver.Run(async _ =>
+    {
+        AppSettings.Instance.NotificationPosition = NotificationPosition.BottomRight;
+        var card = await ShowCard();
+
+        var area = card.Screens.Primary!.WorkingArea;
+        Assert.True(card.Position.X > area.Center.X && card.Position.Y > area.Center.Y, $"the card is at {card.Position} on {area}");
+        card.Close();
+    });
+
+    [Fact]
+    public Task Window_OpenedDuringAPause_ShowsThePause() => UiDriver.Run(_ =>
+    {
+        NotificationService.Instance.PauseNotifications(TimeSpan.FromHours(1));
+        using var window = new MainWindowViewModel();
+
+        Assert.True(window.ShowPausedBanner);
+        return Task.CompletedTask;
     });
 
     [Fact]

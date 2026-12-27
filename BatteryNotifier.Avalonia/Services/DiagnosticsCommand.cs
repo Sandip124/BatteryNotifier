@@ -3,9 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using BatteryNotifier.Core.Diagnostics;
 using BatteryNotifier.Core.Logger;
 
@@ -23,11 +21,10 @@ public static class DiagnosticsCommand
             .ToList();
     }
 
-    public static void Generate()
+    public static void Generate(Window window)
     {
         try
         {
-            var window = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
             var path = SystemDiagnostics.WriteReport(DisplaysFrom(window), includeLiveState: true);
             ProcessRunner.Open(Path.GetDirectoryName(path)!);
         }

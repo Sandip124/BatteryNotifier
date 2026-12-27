@@ -40,6 +40,7 @@ internal sealed class UiDriver
         _unhandled = null;
         AppSettings.Instance.Alerts = AppSettings.CreateDefaultAlerts();
         AppSettings.Instance.Save();
+        BatteryHealthService.Instance.Start();
         var window = new MainWindow { DataContext = new MainWindowViewModel() };
         window.Show();
         try

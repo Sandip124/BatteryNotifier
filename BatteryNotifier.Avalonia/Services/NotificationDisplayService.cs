@@ -5,7 +5,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -36,7 +35,6 @@ public sealed class NotificationDisplayService
     private const int CardMargin = 20;
 
     private NotificationManager? _notificationManager;
-    private Screens? _screens;
 
     public static NotificationDisplayService? Current { get; private set; }
 
@@ -48,14 +46,6 @@ public sealed class NotificationDisplayService
         if (AppSettings.Instance.ScreenFlashEnabled)
             foreach (var alert in AppSettings.Instance.Alerts)
                 FlashSequenceLibrary.Instance.EnsureGenerated(alert.Sound);
-
-        if (_screens == null &&
-            Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop &&
-            desktop.MainWindow != null)
-        {
-            _screens = desktop.MainWindow.Screens;
-            _screens.Changed += OnScreensChanged;
-        }
     }
 
     private void OnScreensChanged(object? sender, EventArgs e)
@@ -69,8 +59,8 @@ public sealed class NotificationDisplayService
         Logger.Information("Display configuration changed — refreshing notification/flash geometry");
 
         PositionCard();
-        if (_screens != null)
-            RefreshFlashPoolGeometry(_screens);
+        if (_card != null)
+            RefreshFlashPoolGeometry(_card.Screens);
     }
 
     public void DeliverNotification(NotificationMessageEventArgs notification)
@@ -111,6 +101,7 @@ public sealed class NotificationDisplayService
         var title = alert?.Label ?? Constants.AppName;
 
         CloseCard();
+        ShowCard(title, notification.Message, level, color, dismissalTag, onClosed);
         if (playSound && _notificationManager != null)
         {
             _playback = new CancellationTokenSource();
@@ -121,8 +112,6 @@ public sealed class NotificationDisplayService
             TriggerFlash(color, FlashSequenceLibrary.Instance.Get(alert?.Sound));
             FlashSequenceLibrary.Instance.EnsureGenerated(alert?.Sound);
         }
-
-        ShowCard(title, notification.Message, level, color, dismissalTag, onClosed);
     }
 
     private static readonly TimeSpan FlashSequenceReadyTimeout = TimeSpan.FromSeconds(3);
@@ -186,16 +175,12 @@ public sealed class NotificationDisplayService
     {
         try
         {
-            if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
-                return;
-
-            var screens = desktop.MainWindow?.Screens;
-            if (screens == null) return;
+            if (_card == null) return;
 
             _flashPoolTeardown?.Dispose();
             _flashPoolTeardown = null;
 
-            EnsureFlashPool(screens);
+            EnsureFlashPool(_card.Screens);
             foreach (var overlay in _flashOverlays)
             {
                 overlay.Show();
@@ -286,8 +271,10 @@ public sealed class NotificationDisplayService
                 if (userInitiated && !string.IsNullOrEmpty(dismissalTag))
                     AlertEvaluationService.Instance.RecordClosedByUser(dismissalTag);
             };
+            card.Screens.Changed += OnScreensChanged;
             card.Closed += (_, _) =>
             {
+                card.Screens.Changed -= OnScreensChanged;
                 onClosed?.Invoke();
                 if (_card != card) return;
                 _card = null;
@@ -357,12 +344,8 @@ public sealed class NotificationDisplayService
 
     private void PositionCard()
     {
-        if (_card == null) return;
-        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
-            return;
-
-        var screen = desktop.MainWindow?.Screens.Primary;
-        if (screen == null) return;
+        var screen = _card?.Screens.Primary;
+        if (_card == null || screen == null) return;
 
         var area = screen.WorkingArea;
         var scaling = SafeScaling(screen);

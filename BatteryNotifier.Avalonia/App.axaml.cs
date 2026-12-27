@@ -43,41 +43,20 @@ public class App : Application
 
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-            var mainWindow = new MainWindow
-            {
-                DataContext = new MainWindowViewModel(),
-            };
-
-            LoadIcon(mainWindow);
-
-            mainWindow.Closing += (_, args) =>
-            {
-                args.Cancel = true;
-
-                if (mainWindow.OwnedWindows.Count == 0)
-                    mainWindow.HideToTray();
-            };
-
             StartupManager.UpgradeOldEntry();
 
             if (OperatingSystem.IsLinux())
             {
                 // Linux: GNOME shows no tray icons by default, so the window starts in the dock.
+                var mainWindow = MainWindowOf(desktop);
                 mainWindow.ShowInTaskbar = true;
                 if (settings.StartMinimized)
                     mainWindow.WindowState = WindowState.Minimized;
-                desktop.MainWindow = mainWindow;
                 StartInTray(mainWindow);
             }
             else
             {
-                // Avalonia: the lifetime shows whatever MainWindow holds when startup ends, so assign it
-                // later to start hidden.
-                Dispatcher.UIThread.Post(() =>
-                {
-                    desktop.MainWindow = mainWindow;
-                    StartInTray(mainWindow);
-                });
+                Dispatcher.UIThread.Post(() => StartInTray(null));
             }
 
             desktop.Exit += (_, _) =>
@@ -89,6 +68,24 @@ public class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    internal static MainWindow MainWindowOf(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        if (desktop.MainWindow is MainWindow existing) return existing;
+
+        var mainWindow = new MainWindow { DataContext = new MainWindowViewModel() };
+        LoadIcon(mainWindow);
+        mainWindow.Closing += (_, args) =>
+        {
+            args.Cancel = true;
+
+            if (mainWindow.OwnedWindows.Count == 0)
+                mainWindow.HideToTray();
+        };
+
+        desktop.MainWindow = mainWindow;
+        return mainWindow;
     }
 
     private static void LoadIcon(MainWindow mainWindow)
@@ -104,9 +101,12 @@ public class App : Application
         }
     }
 
-    private void StartInTray(MainWindow mainWindow)
+    private void StartInTray(MainWindow? mainWindow)
     {
         CheckForPreviousCrash();
+
+        _ = BatteryHistoryService.Instance;
+        BatteryHealthService.Instance.Start();
 
         _trayIconService = new TrayIconService();
         _trayIconService.Initialize();

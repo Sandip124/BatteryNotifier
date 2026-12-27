@@ -55,9 +55,7 @@ public sealed class MainWindowViewModel : ReactiveObject, IDisposable
 
         NotificationService.Instance.PausedChanged += OnPausedChanged;
 
-        _ = BatteryHistoryService.Instance;
-        BatteryHealthService.Instance.Start();
-
+        IsNotificationsPaused = NotificationService.Instance.IsPaused;
         RefreshBatteryStatus();
     }
     
