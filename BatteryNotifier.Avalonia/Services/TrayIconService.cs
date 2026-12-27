@@ -182,11 +182,19 @@ internal sealed class TrayIconService : IDisposable
 
         if (!OperatingSystem.IsMacOS())
             _trayIcon.Clicked += OnTrayIconClicked;
+
+        // Avalonia: a TrayIcon only reaches the platform once registered here. Without this, the icon
+        // never appears.
+        if (Application.Current is { } app)
+            TrayIcon.SetIcons(app, new TrayIcons { _trayIcon });
     }
 
     private void DestroyTrayIcon()
     {
         if (_trayIcon == null) return;
+
+        if (Application.Current is { } app)
+            TrayIcon.SetIcons(app, null);
 
         _trayIcon.Clicked -= OnTrayIconClicked;
         _trayIcon.Menu = null;
