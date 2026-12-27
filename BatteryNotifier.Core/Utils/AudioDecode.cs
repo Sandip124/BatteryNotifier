@@ -2,16 +2,8 @@ using NLayer;
 
 namespace BatteryNotifier.Core.Utils;
 
-/// <summary>
-/// Decodes an audio file to a stream of normalized mono samples (-1..1) plus its sample rate, for
-/// analysis (e.g. loudness envelopes) rather than playback. WAV is parsed directly; MP3 via
-/// NLayer — both pure-managed, no external tool or COM dependency, so they work on every OS and
-/// under any publish configuration (unlike NAudio's MediaFoundationReader, which MP3 playback
-/// deliberately avoids for the same reason — see SoundManager.CreateReaderStream).
-/// </summary>
 public static class AudioDecode
 {
-    /// <summary>Reads a 16-bit PCM WAV file. Yields nothing if the file can't be parsed.</summary>
     public static IEnumerable<float> ReadWavMono(string path, out int sampleRate)
     {
         sampleRate = 0;
@@ -19,7 +11,7 @@ public static class AudioDecode
         using var reader = new BinaryReader(fs);
 
         if (new string(reader.ReadChars(4)) != "RIFF") return [];
-        reader.ReadInt32();                                   // overall size
+        reader.ReadInt32();
         if (new string(reader.ReadChars(4)) != "WAVE") return [];
 
         short audioFormat = 0, channels = 0, bitsPerSample = 0;
@@ -36,10 +28,10 @@ public static class AudioDecode
                 audioFormat = reader.ReadInt16();
                 channels = reader.ReadInt16();
                 sampleRate = reader.ReadInt32();
-                reader.ReadInt32();                           // byte rate
-                reader.ReadInt16();                           // block align
+                reader.ReadInt32();
+                reader.ReadInt16();
                 bitsPerSample = reader.ReadInt16();
-                if (chunkSize > 16) reader.ReadBytes(chunkSize - 16); // fmt extension
+                if (chunkSize > 16) reader.ReadBytes(chunkSize - 16);
             }
             else if (chunkId == "data")
             {
@@ -47,11 +39,12 @@ public static class AudioDecode
             }
             else
             {
-                reader.ReadBytes(chunkSize);                  // skip unknown chunk
+                reader.ReadBytes(chunkSize);
             }
 
             if ((chunkSize & 1) == 1 && fs.Position < fs.Length)
-                reader.ReadByte();                            // chunks are word-aligned
+                // WAV: chunks are padded to an even length.
+                reader.ReadByte();
         }
 
         if (data == null || sampleRate <= 0 || channels <= 0 || audioFormat != 1 || bitsPerSample != 16)
@@ -71,10 +64,6 @@ public static class AudioDecode
         }
     }
 
-    /// <summary>
-    /// Decodes an MP3 file via NLayer while the result is enumerated, so only as much as the caller
-    /// reads. Yields nothing if the file can't be parsed.
-    /// </summary>
     public static IEnumerable<float> ReadMp3Mono(string path, out int sampleRate)
     {
         var file = new MpegFile(path);

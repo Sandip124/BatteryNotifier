@@ -2,12 +2,6 @@ using Avalonia.Media;
 
 namespace BatteryNotifier.Avalonia;
 
-/// <summary>
-/// Single source of truth for battery-alert accent colors. Used by both the per-alert
-/// flash-color picker (<see cref="ViewModels.AlertRowViewModel.FlashColorOptions"/>) and the
-/// auto-derived notification accent (<c>NotificationDisplayService.DetermineColor</c>), so a
-/// picked color and its "Auto" equivalent are always the same shade.
-/// </summary>
 internal static class AlertAccent
 {
     public const string RedHex = "#E8574B";

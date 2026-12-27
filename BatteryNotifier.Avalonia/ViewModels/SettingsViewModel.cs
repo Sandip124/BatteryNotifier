@@ -121,7 +121,6 @@ public sealed class SettingsViewModel : ViewModelBase, IDisposable
     public bool IsLightTheme => _settings.ThemeMode == ThemeMode.Light;
     public bool IsDarkTheme => _settings.ThemeMode == ThemeMode.Dark;
 
-    /// <summary>Segment index for the theme switcher pill: 0 = Light, 1 = System, 2 = Dark.</summary>
     public int ThemeIndex => IsLightTheme ? 0 : IsDarkTheme ? 2 : 1;
 
     private void SaveAndNotify([CallerMemberName] string? property = null)
@@ -182,7 +181,6 @@ public sealed class SettingsViewModel : ViewModelBase, IDisposable
         {
             if (_settings.AlertVolume == value) return;
             _settings.AlertVolume = value;
-            // The slider fires rapidly while dragging — debounce the save.
             _volumeSave.Debounce(() => Dispatcher.UIThread.Post(_settings.Save), 400);
             this.RaisePropertyChanged();
             this.RaisePropertyChanged(nameof(AlertVolumeDisplay));
@@ -209,7 +207,7 @@ public sealed class SettingsViewModel : ViewModelBase, IDisposable
         foreach (var alert in Alerts)
         {
             try { alert.Dispose(); }
-            catch { /* ensure remaining alerts are still disposed */ }
+            catch { }
         }
         _volumeSave.Dispose();
     }

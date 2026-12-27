@@ -5,12 +5,8 @@ using BatteryNotifier.Core;
 
 namespace BatteryNotifier.Avalonia.Services;
 
-/// <summary>
-/// Cross-platform helpers for URL opening and text sanitization.
-/// </summary>
 internal static class PlatformHelper
 {
-    /// <summary>Opens a URL in the default browser using platform-appropriate commands.</summary>
     public static void OpenUrl(string url)
     {
         if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
@@ -31,7 +27,6 @@ internal static class PlatformHelper
         }
     }
 
-    /// <summary>Strips control characters and truncates text from external sources (e.g. GitHub API).</summary>
     public static string SanitizeExternalText(string input, int maxLength = 100)
     {
         if (string.IsNullOrEmpty(input)) return string.Empty;

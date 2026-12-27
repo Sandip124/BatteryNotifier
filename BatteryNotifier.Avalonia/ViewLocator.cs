@@ -5,13 +5,7 @@ using BatteryNotifier.Avalonia.Views;
 
 namespace BatteryNotifier.Avalonia;
 
-/// <summary>
-/// Maps view models to their views with direct constructor calls rather than
-/// reflection (Type.GetType by name). The Release publish uses
-/// PublishTrimmed + TrimMode=full, which removes any view only reachable via
-/// a name string — that silently dropped SettingsView from published builds.
-/// Add a line here for each view model rendered through a ContentControl.
-/// </summary>
+// .NET: trimming removes a view that is only found by name, so construct every view here.
 public sealed class ViewLocator : IDataTemplate
 {
     public Control? Build(object? data)

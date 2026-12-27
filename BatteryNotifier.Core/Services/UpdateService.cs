@@ -5,10 +5,6 @@ using Serilog;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Checks for updates via GitHub Releases API and notifies the app.
-/// Opens the GitHub release page in the browser for manual download.
-/// </summary>
 public sealed class UpdateService : IDisposable
 {
     private static readonly Lazy<UpdateService> _instance = new(() => new UpdateService());
@@ -22,19 +18,15 @@ public sealed class UpdateService : IDisposable
     private CancellationTokenSource? _cts;
     private bool _disposed;
 
-    /// <summary>Tracks the last version we notified about to avoid repeat toasts.</summary>
     private string? _lastNotifiedVersion;
 
-    /// <summary>True while a manual check is in progress (prevents re-entrancy).</summary>
     private int _isChecking;
 
     public event EventHandler<UpdateAvailableEventArgs>? UpdateAvailable;
 
-    /// <summary>Only URLs matching this origin are trusted for browser open.</summary>
     private static readonly string TrustedUrlPrefix = Constants.SourceRepositoryUrl;
 
-    /// <summary>Max response size to prevent OOM from a malicious API response.</summary>
-    private const long MaxResponseBytes = 1024 * 1024; // 1 MB
+    private const long MaxResponseBytes = 1024 * 1024;
 
     private UpdateService()
     {
@@ -46,9 +38,6 @@ public sealed class UpdateService : IDisposable
         _httpClient.MaxResponseContentBufferSize = MaxResponseBytes;
     }
 
-    /// <summary>
-    /// Starts periodic background update checks. Thread-safe — second call is a no-op.
-    /// </summary>
     public void StartBackgroundChecks()
     {
         lock (_lock)
@@ -60,9 +49,6 @@ public sealed class UpdateService : IDisposable
         _ = RunPeriodicCheckAsync(_cts.Token);
     }
 
-    /// <summary>
-    /// Performs a single update check. Returns release info if an update is available.
-    /// </summary>
     public async Task<GitHubRelease?> CheckForUpdateAsync(CancellationToken ct = default)
     {
         try
@@ -79,8 +65,6 @@ public sealed class UpdateService : IDisposable
             if (release == null || string.IsNullOrEmpty(release.TagName))
                 return null;
 
-            // Validate the release URL points to our trusted GitHub repo
-            // to prevent open redirect via compromised API response
             if (!release.HtmlUrl.StartsWith(TrustedUrlPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 _logger.Warning("Rejected release with untrusted URL: {Url}",
@@ -106,13 +90,8 @@ public sealed class UpdateService : IDisposable
         }
     }
 
-    /// <summary>
-    /// Manual check triggered by the user. Returns the result for UI feedback.
-    /// Re-entrant safe — concurrent calls return null immediately.
-    /// </summary>
     public async Task<UpdateCheckResult> CheckForUpdateManualAsync(CancellationToken ct = default)
     {
-        // Guard against re-entrancy (user spam-clicking)
         if (Interlocked.CompareExchange(ref _isChecking, 1, 0) != 0)
             return new UpdateCheckResult(null, CheckStatus.AlreadyChecking);
 
@@ -134,11 +113,9 @@ public sealed class UpdateService : IDisposable
 
     private async Task RunPeriodicCheckAsync(CancellationToken ct)
     {
-        // Initial delay — don't check immediately on startup
         try { await Task.Delay(TimeSpan.FromMinutes(2), ct).ConfigureAwait(false); }
         catch (OperationCanceledException) { return; }
 
-        // Check once, then start periodic timer
         await CheckAndNotifyAsync(ct).ConfigureAwait(false);
 
         _timer = new PeriodicTimer(_checkInterval);
@@ -151,7 +128,6 @@ public sealed class UpdateService : IDisposable
         }
         catch (OperationCanceledException)
         {
-            // Expected on shutdown
         }
     }
 
@@ -160,7 +136,6 @@ public sealed class UpdateService : IDisposable
         var release = await CheckForUpdateAsync(ct).ConfigureAwait(false);
         if (release == null) return;
 
-        // Don't re-notify for the same version the user already saw
         var tag = release.TagName;
         lock (_lock)
         {
@@ -173,7 +148,6 @@ public sealed class UpdateService : IDisposable
 
     private static Version? ParseVersion(string versionString)
     {
-        // Strip leading 'v' or 'V'
         var cleaned = versionString.TrimStart('v', 'V').Trim();
         return Version.TryParse(cleaned, out var version) ? version : null;
     }
@@ -227,7 +201,8 @@ public sealed class GitHubRelease
     public string Name { get; set; } = "";
 
     [JsonPropertyName("html_url")]
-#pragma warning disable CA1056 // JSON DTO — Uri type breaks System.Text.Json deserialization
+// .NET: System.Text.Json fails on the Uri type here.
+#pragma warning disable CA1056
     public string HtmlUrl { get; set; } = "";
 #pragma warning restore CA1056
 }

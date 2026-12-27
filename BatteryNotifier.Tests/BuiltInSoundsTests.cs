@@ -20,7 +20,7 @@ public class BuiltInSoundsTests
     [InlineData("")]
     [InlineData("/path/to/file.wav")]
     [InlineData("Chime")]
-    [InlineData("BUILTIN:Chime")] // case sensitive
+    [InlineData("BUILTIN:Chime")]
     public void IsBuiltIn_InvalidPrefix_ReturnsFalse(string? value)
     {
         Assert.False(BuiltInSounds.IsBuiltIn(value));
@@ -60,16 +60,13 @@ public class BuiltInSoundsTests
     public void Names_ContainsAllBuiltInSounds()
     {
         var names = BuiltInSounds.Names;
-        // General purpose
         Assert.Contains("Chime", names);
         Assert.Contains("Alert", names);
         Assert.Contains("Beacon", names);
-        // Full battery (calm)
         Assert.Contains("Zen", names);
         Assert.Contains("Harp", names);
         Assert.Contains("Breeze", names);
         Assert.Contains("Bloom", names);
-        // Low battery (warning)
         Assert.Contains("Pulse", names);
         Assert.Contains("Klaxon", names);
         Assert.Contains("Rattle", names);
@@ -93,7 +90,6 @@ public class BuiltInSoundsTests
     [Fact]
     public void Resolve_UnknownBuiltIn_ReturnsNull()
     {
-        // Prevents path traversal via crafted names
         Assert.Null(BuiltInSounds.Resolve("builtin:../../etc/passwd"));
         Assert.Null(BuiltInSounds.Resolve("builtin:NonExistent"));
     }
@@ -123,7 +119,6 @@ public class BuiltInSoundsTests
     [InlineData("builtin:Alert")]
     public void Resolve_CalledTwice_ReturnsSamePath(string settingsValue)
     {
-        // Caching: second call should return same cached file
         var path1 = BuiltInSounds.Resolve(settingsValue);
         var path2 = BuiltInSounds.Resolve(settingsValue);
 
@@ -146,14 +141,12 @@ public class BuiltInSoundsTests
         var path = BuiltInSounds.Resolve(settingsValue)!;
         var bytes = File.ReadAllBytes(path);
 
-        // RIFF header check
         Assert.True(bytes.Length > 44, "WAV file too small");
         Assert.Equal((byte)'R', bytes[0]);
         Assert.Equal((byte)'I', bytes[1]);
         Assert.Equal((byte)'F', bytes[2]);
         Assert.Equal((byte)'F', bytes[3]);
 
-        // WAVE format
         Assert.Equal((byte)'W', bytes[8]);
         Assert.Equal((byte)'A', bytes[9]);
         Assert.Equal((byte)'V', bytes[10]);

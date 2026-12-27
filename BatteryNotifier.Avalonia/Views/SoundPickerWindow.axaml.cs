@@ -33,15 +33,10 @@ public partial class SoundPickerWindow : Window
         Deactivated += OnWindowDeactivated;
     }
 
-    /// <summary>
-    /// Shows the picker as a non-modal window (so Deactivated fires on owner click)
-    /// but awaits a result like ShowDialog.
-    /// </summary>
     public Task<SoundPickerItem?> ShowLightDismiss(Window owner)
     {
         _tcs = new TaskCompletionSource<SoundPickerItem?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        // Position relative to owner center
         if (owner.Position.X > 0 || owner.Position.Y > 0)
         {
             WindowStartupLocation = WindowStartupLocation.Manual;
@@ -150,8 +145,6 @@ public partial class SoundPickerWindow : Window
         }
     }
 
-    // Row click selects only — it never plays (auto-play on click is annoying).
-    // Selection is shown via the data-bound "Selected" badge (SoundPickerItem.IsSelected).
     private void OnSoundItemClick(object? sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: SoundPickerItem item }
@@ -159,10 +152,9 @@ public partial class SoundPickerWindow : Window
             vm.SelectedItem = item;
     }
 
-    // Play/pause button auditions the sound and selects it, so hitting Select picks what you heard.
     private void OnPreviewToggleClick(object? sender, RoutedEventArgs e)
     {
-        e.Handled = true; // handle here; don't also fire the row's click
+        e.Handled = true;
 
         if (sender is Button { DataContext: SoundPickerItem item }
             && DataContext is SoundPickerViewModel vm)

@@ -2,10 +2,6 @@ using System;
 
 namespace BatteryNotifier.Avalonia;
 
-/// <summary>
-/// Centralized Avalonia resource URIs for assets bundled in the app.
-/// Avoids duplicating "avares://BatteryNotifier/Assets/..." strings across the codebase.
-/// </summary>
 internal static class AssetUris
 {
     private const string Base = "avares://BatteryNotifier/Assets";

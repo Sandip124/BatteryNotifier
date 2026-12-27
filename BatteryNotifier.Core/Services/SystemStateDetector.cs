@@ -7,17 +7,10 @@ using Serilog;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Detects OS-level states that affect notification delivery:
-/// Do Not Disturb / Focus Assist, and fullscreen applications.
-/// </summary>
 public static class SystemStateDetector
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("SystemStateDetector");
 
-    /// <summary>
-    /// Returns true if the OS is in Do Not Disturb / silent / Focus Assist mode.
-    /// </summary>
     public static bool IsDoNotDisturbActive()
     {
         try
@@ -32,7 +25,6 @@ public static class SystemStateDetector
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
                 return IsLinuxDndActive();
-
         }
         catch (Exception ex)
         {
@@ -42,9 +34,6 @@ public static class SystemStateDetector
         return false;
     }
 
-    /// <summary>
-    /// Returns true if a fullscreen application is currently in the foreground.
-    /// </summary>
     public static bool IsFullscreenAppActive()
     {
         try
@@ -59,7 +48,6 @@ public static class SystemStateDetector
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
                 return IsLinuxFullscreenActive();
-
         }
         catch (Exception ex)
         {
@@ -69,9 +57,6 @@ public static class SystemStateDetector
         return false;
     }
 
-    /// <summary>
-    /// Returns combined state indicating whether notifications should be suppressed.
-    /// </summary>
     public static NotificationSuppressionState GetSuppressionState()
     {
         return new NotificationSuppressionState
@@ -81,12 +66,7 @@ public static class SystemStateDetector
         };
     }
 
-    // ── macOS ────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Focus state from the assertions file, or null when macOS denies access to it
-    /// (it does unless the app has Full Disk Access).
-    /// </summary>
+    // macOS: this file is readable only with Full Disk Access.
     private static bool? IsFocusAsserted()
     {
         try
@@ -96,7 +76,7 @@ public static class SystemStateDetector
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
 
-            // Some macOS versions nest the records under a "data" array.
+            // macOS: some versions nest the records under "data".
             return HasActiveAssertions(root, "storeAssertionRecords")
                 || (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array
                     && data.EnumerateArray().Any(entry => HasActiveAssertions(entry, "storeAssertionRecords")));
@@ -107,9 +87,6 @@ public static class SystemStateDetector
         }
     }
 
-    /// <summary>
-    /// Checks if a JSON element contains a non-empty array property (active Focus assertions).
-    /// </summary>
     private static bool HasActiveAssertions(JsonElement element, string propertyName)
     {
         if (element.TryGetProperty(propertyName, out var records)
@@ -122,10 +99,7 @@ public static class SystemStateDetector
         return false;
     }
 
-    // ── Windows ──────────────────────────────────────────────────
-
 #if WINDOWS
-    // P/Invoke declarations for fullscreen detection
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
 
@@ -142,9 +116,7 @@ public static class SystemStateDetector
     private const int SM_CXSCREEN = 0;
     private const int SM_CYSCREEN = 1;
 
-    // WNF (Windows Notification Facility) for Focus Assist / DND detection.
-    // Stable across Windows 10 1803+ through Windows 11 24H2.
-    // Source: https://github.com/DCourtel/Windows_10_Focus_Assist
+    // Windows: Focus Assist has no public API. See https://github.com/DCourtel/Windows_10_Focus_Assist
     [DllImport("ntdll.dll")]
     private static extern int NtQueryWnfStateData(
         ref WNF_STATE_NAME stateName,
@@ -161,8 +133,8 @@ public static class SystemStateDetector
 #if WINDOWS
     private static bool IsWindowsFocusAssistActive()
     {
-        // WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED
-        // Returns: 0 = OFF, 1 = PRIORITY_ONLY, 2 = ALARMS_ONLY
+        // Windows: WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED is 0 for off, 1 for priority only, 2 for
+        // alarms only.
         try
         {
             var stateName = new WNF_STATE_NAME { Data1 = 0xA3BF1C75, Data2 = 0x0D83063E };
@@ -179,7 +151,6 @@ public static class SystemStateDetector
 
     private static bool IsWindowsFullscreenActive()
     {
-        // Direct P/Invoke — no PowerShell subprocess needed
         try
         {
             var hwnd = GetForegroundWindow();
@@ -196,16 +167,10 @@ public static class SystemStateDetector
     }
 #endif
 
-    // ── macOS Accessibility Permission ──
-
     [DllImport("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")]
     [return: MarshalAs(UnmanagedType.U1)]
     private static extern bool AXIsProcessTrusted();
 
-    /// <summary>
-    /// Returns true if the app has macOS Accessibility permission.
-    /// Returns true on non-macOS platforms (not applicable).
-    /// </summary>
     public static bool HasAccessibilityPermission()
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
@@ -215,10 +180,6 @@ public static class SystemStateDetector
         catch { return false; }
     }
 
-    /// <summary>
-    /// Opens System Settings → Privacy → Accessibility so the user can grant permission.
-    /// No-op on non-macOS platforms.
-    /// </summary>
     public static void OpenAccessibilitySettings()
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
@@ -240,18 +201,11 @@ public static class SystemStateDetector
         }
     }
 
-    // ── Linux: DND + fullscreen detection ──
-
-    /// <summary>
-    /// Linux DND detection. Tries KDE D-Bus Inhibited property first,
-    /// then falls back to GNOME gsettings show-banners.
-    /// </summary>
     private static bool IsLinuxDndActive()
     {
         return IsLinuxDndViaKde() ?? IsLinuxDndViaGnome() ?? false;
     }
 
-    /// <summary>KDE Plasma: org.freedesktop.Notifications.Inhibited property.</summary>
     private static bool? IsLinuxDndViaKde()
     {
         var output = ProcessRunner.Run("dbus-send",
@@ -264,16 +218,15 @@ public static class SystemStateDetector
 
         if (string.IsNullOrWhiteSpace(output)) return null;
 
-        // D-Bus reply: "variant  boolean true" or "variant  boolean false"
+        // Linux: the D-Bus reply reads "variant  boolean true".
         if (output.Contains("boolean true", StringComparison.OrdinalIgnoreCase))
             return true;
         if (output.Contains("boolean false", StringComparison.OrdinalIgnoreCase))
             return false;
 
-        return null; // Unexpected format or error (e.g., GNOME returns InvalidArgs)
+        return null;
     }
 
-    /// <summary>GNOME: gsettings show-banners (false = DND active).</summary>
     private static bool? IsLinuxDndViaGnome()
     {
         var output = ProcessRunner.Run("gsettings", "get",
@@ -282,45 +235,34 @@ public static class SystemStateDetector
         if (string.IsNullOrWhiteSpace(output)) return null;
 
         var trimmed = output.Trim();
-        if (trimmed == "false") return true;  // banners off = DND on
+        if (trimmed == "false") return true;
         if (trimmed == "true") return false;
 
         return null;
     }
 
-    /// <summary>
-    /// Linux fullscreen detection via xprop + xdotool on X11.
-    /// Returns false on Wayland (no reliable unprivileged API).
-    /// </summary>
     private static bool IsLinuxFullscreenActive()
     {
-        // Only works on X11 — xdotool/xprop don't work on native Wayland
+        // Linux: Wayland has no way to ask for the active window.
         var sessionType = Environment.GetEnvironmentVariable("XDG_SESSION_TYPE");
         if (sessionType != null && sessionType.Equals("wayland", StringComparison.OrdinalIgnoreCase))
             return false;
 
-        // Get active window ID
         var windowIdStr = ProcessRunner.Run("xdotool", "getactivewindow").Trim();
         if (string.IsNullOrEmpty(windowIdStr) || !long.TryParse(windowIdStr, out _))
             return false;
 
-        // Check if it has _NET_WM_STATE_FULLSCREEN
         var xpropOutput = ProcessRunner.Run("xprop", "-id", windowIdStr, "_NET_WM_STATE");
         return xpropOutput.Contains("_NET_WM_STATE_FULLSCREEN", StringComparison.Ordinal);
     }
 }
 
-/// <summary>
-/// Describes the current suppression state for notification delivery decisions.
-/// </summary>
 public sealed class NotificationSuppressionState
 {
     public bool IsDoNotDisturb { get; init; }
     public bool IsFullscreen { get; init; }
 
-    /// <summary>True if any suppression condition is active.</summary>
     public bool ShouldSuppressToast => IsDoNotDisturb || IsFullscreen;
 
-    /// <summary>Sound should be suppressed in DND, but allowed in fullscreen (user may have headphones).</summary>
     public bool ShouldSuppressSound => IsDoNotDisturb;
 }

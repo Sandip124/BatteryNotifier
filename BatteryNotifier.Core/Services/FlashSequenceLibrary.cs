@@ -10,14 +10,6 @@ using Serilog;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Maps each sound (by its settings value) to its flash <see cref="FlashSequence"/> and generates
-/// missing ones in the background via <see cref="FlashSequenceGenerator"/>. Results are cached in
-/// memory for the session and persisted to disk (JSON under <c>{AppData}/flash-sequences/</c>) so
-/// they survive restarts and don't re-run the decode each launch. A per-entry signature invalidates
-/// the cache when the underlying sound file changes. A flash just does a cheap synchronous
-/// <see cref="Get"/> — falling back to the default pulse until the envelope is ready.
-/// </summary>
 public sealed class FlashSequenceLibrary
 {
     private static readonly Lazy<FlashSequenceLibrary> _instance = new(() => new FlashSequenceLibrary());
@@ -32,17 +24,11 @@ public sealed class FlashSequenceLibrary
 
     private FlashSequenceLibrary() { }
 
-    /// <summary>The in-memory envelope for a sound, or null if not loaded yet / not analyzable.</summary>
     public FlashSequence? Get(string? soundSettingsValue) =>
         !string.IsNullOrEmpty(soundSettingsValue) && _cache.TryGetValue(soundSettingsValue, out var seq)
             ? seq
             : null;
 
-    /// <summary>
-    /// Returns the envelope, loading it from disk or generating (and persisting) it off the UI
-    /// thread if needed. Concurrent callers for the same sound share one generation. Used by the
-    /// sound-picker preview so the audition reflects the real envelope.
-    /// </summary>
     public Task<FlashSequence?> GetOrGenerateAsync(string? soundSettingsValue)
     {
         if (string.IsNullOrEmpty(soundSettingsValue))
@@ -50,14 +36,11 @@ public sealed class FlashSequenceLibrary
         if (_cache.TryGetValue(soundSettingsValue, out var cached))
             return Task.FromResult(cached);
 
-        // One generation per key: concurrent callers await the same Task instead of racing.
         return _inFlight.GetOrAdd(soundSettingsValue, GenerateAndCacheAsync);
     }
 
-    /// <summary>Loads-or-generates the envelope in the background if not in memory. Idempotent.</summary>
     public void EnsureGenerated(string? soundSettingsValue) => _ = GetOrGenerateAsync(soundSettingsValue);
 
-    /// <summary>Drops the cached envelope (memory + disk), e.g. when a custom sound is re-imported.</summary>
     public void Invalidate(string? soundSettingsValue)
     {
         if (string.IsNullOrEmpty(soundSettingsValue)) return;
@@ -80,8 +63,6 @@ public sealed class FlashSequenceLibrary
         }
     }
 
-    // ── Load / generate / persist ─────────────────────────────────
-
     private static FlashSequence? LoadOrGenerate(string settingsValue)
     {
         var (hit, sequence) = TryLoadFromDisk(settingsValue);
@@ -101,11 +82,11 @@ public sealed class FlashSequenceLibrary
 
             var dto = JsonSerializer.Deserialize(File.ReadAllText(path), FlashSequenceJsonContext.Default.CachedSequence);
             if (dto == null || dto.Signature != ComputeSignature(settingsValue))
-                return (false, null); // stale (source changed) or unreadable → regenerate
+                return (false, null);
 
             var sequence = dto.Intensities is { Count: > 1 }
                 ? new FlashSequence(dto.FrameIntervalMs, dto.Intensities)
-                : null; // a cached "not analyzable" result
+                : null;
             return (true, sequence);
         }
         catch (Exception ex)
@@ -137,16 +118,10 @@ public sealed class FlashSequenceLibrary
         }
     }
 
-    // Bump when the envelope algorithm/resolution — or a source sound's generation — changes so
-    // persisted sequences regenerate. (v3: built-in tones repeat-filled to a single pass. v4: MP3
-    // decoded via NLayer instead of ffmpeg — invalidates stale "not analyzable" MP3 results.)
     private const string CacheVersion = "v4";
 
-    /// <summary>Signature that invalidates the cache when the underlying sound (or algorithm) changes.</summary>
     private static string ComputeSignature(string settingsValue)
     {
-        // Built-in tones and bundled sounds have deterministic content, so the value alone is stable
-        // (their files are regenerated/extracted to temp each launch with fresh timestamps).
         if (BuiltInSounds.IsBuiltIn(settingsValue) ||
             settingsValue.StartsWith("bundled:", StringComparison.OrdinalIgnoreCase))
             return $"{CacheVersion}:stable";
@@ -177,10 +152,8 @@ public sealed class FlashSequenceLibrary
         catch (IOException ex) { Logger.Debug(ex, "Could not delete cached flash sequence {Path}", path); }
         catch (UnauthorizedAccessException ex) { Logger.Debug(ex, "Could not delete cached flash sequence {Path}", path); }
     }
-
 }
 
-/// <summary>Persisted form of a cached flash sequence (source-generated JSON — reflection is disabled).</summary>
 internal sealed record CachedSequence(
     string Source,
     string Signature,

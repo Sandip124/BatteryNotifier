@@ -7,25 +7,18 @@ using Avalonia.Styling;
 
 namespace BatteryNotifier.Avalonia.Controls;
 
-/// <summary>
-/// Renders a 24h battery charge sparkline with filled area, color-coded
-/// charging (blue) vs discharging (green/amber), and time labels.
-/// </summary>
 internal class SparklineControl : Control
 {
-    // Segment colors: Charging = blue, Discharging = green
     private static readonly Color ChargingDark = Color.FromRgb(66, 165, 245);
     private static readonly Color ChargingLight = Color.FromRgb(30, 136, 229);
     private static readonly Color DischargingDark = Color.FromRgb(102, 187, 106);
     private static readonly Color DischargingLight = Color.FromRgb(56, 142, 60);
 
-    // Label colors
     private static readonly SolidColorBrush LabelBrushDark = new(Color.FromArgb(120, 255, 255, 255));
     private static readonly SolidColorBrush LabelBrushLight = new(Color.FromArgb(120, 0, 0, 0));
     private static readonly SolidColorBrush AxisBrushDark = new(Color.FromArgb(100, 255, 255, 255));
     private static readonly SolidColorBrush AxisBrushLight = new(Color.FromArgb(100, 0, 0, 0));
 
-    // Guide line colors
     private static readonly Color GuideLineDark = Color.FromArgb(30, 255, 255, 255);
     private static readonly Color GuideLineLight = Color.FromArgb(25, 0, 0, 0);
 
@@ -59,7 +52,6 @@ internal class SparklineControl : Control
 
     private bool IsDark => ActualThemeVariant == ThemeVariant.Dark;
 
-    /// <summary>Bundles chart layout dimensions and time range for passing between draw methods.</summary>
     private readonly record struct ChartArea(double X, double Y, double W, double H, long MinTime, long MaxTime)
     {
         public double Baseline => Y + H;
@@ -77,7 +69,7 @@ internal class SparklineControl : Control
             return;
 
         var isDark = IsDark;
-        var padding = new Thickness(30, 8, 8, 18); // left for Y labels, bottom for X labels
+        var padding = new Thickness(30, 8, 8, 18);
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var area = new ChartArea(
             padding.Left, padding.Top,
@@ -86,7 +78,6 @@ internal class SparklineControl : Control
             now - 86400, now);
         if (area.W <= 0 || area.H <= 0) return;
 
-        // Filter to 24h window
         var visible = new List<Core.Models.ChargeHistoryEntry>();
         foreach (var p in points)
         {
@@ -128,10 +119,6 @@ internal class SparklineControl : Control
         }
     }
 
-    /// <summary>
-    /// Splits points into contiguous segments, breaking on time gaps > 5min
-    /// or charging state changes.
-    /// </summary>
     private static List<(List<(double x, double y)> pts, bool charging)> BuildSegments(
         List<Core.Models.ChargeHistoryEntry> points, ChartArea area)
     {
@@ -213,7 +200,6 @@ internal class SparklineControl : Control
     {
         var textColor = isDark ? LabelBrushDark : LabelBrushLight;
 
-        // (label, x-fraction, text-anchor: 0=left, 0.5=center, 1=right)
         var labels = new[] { ("24h ago", 0.0, 0.0), ("12h ago", 0.5, 0.5), ("Now", 1.0, 1.0) };
         var typeface = Typeface.Default;
 

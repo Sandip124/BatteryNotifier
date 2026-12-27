@@ -7,15 +7,8 @@ using static BatteryNotifier.Avalonia.Controls.Gradients;
 
 namespace BatteryNotifier.Avalonia.Controls;
 
-/// <summary>
-/// Custom-rendered battery indicator with cylindrical 3D appearance.
-/// Glass body with diffuse reflections, cylindrical fill bar,
-/// metallic terminal cap, and status badge overlay.
-/// </summary>
 internal class BatteryIndicatorControl : Control
 {
-    // ── Styled properties ────────────────────────────────────────
-
     public static readonly StyledProperty<double> PercentageProperty =
         AvaloniaProperty.Register<BatteryIndicatorControl, double>(nameof(Percentage), 50);
 
@@ -39,8 +32,6 @@ internal class BatteryIndicatorControl : Control
         set => SetValue(IsChargingProperty, value);
     }
 
-    // ── Lifecycle ────────────────────────────────────────────────
-
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
@@ -55,12 +46,8 @@ internal class BatteryIndicatorControl : Control
 
     private void OnThemeChanged(object? sender, EventArgs e) => InvalidateVisual();
 
-    // ── Theme ────────────────────────────────────────────────────
-
     private bool IsDark => ActualThemeVariant == ThemeVariant.Dark;
     private ThemePalette Palette => IsDark ? DarkPalette : LightPalette;
-
-    // ── Render ───────────────────────────────────────────────────
 
     public override void Render(DrawingContext context)
     {
@@ -74,17 +61,15 @@ internal class BatteryIndicatorControl : Control
         var badgeRadius = h * 0.18;
         var batteryH = h - badgeRadius * 0.50;
 
-        // Proportional layout
         var termW = w * 0.050;
         var termGap = w * 0.008;
         var bodyW = w - termW - termGap;
-        var cornerR = batteryH * 0.22; // cylindrical roundness
+        var cornerR = batteryH * 0.22;
         var inset = Math.Max(2, batteryH * 0.075);
 
         var bodyRect = new Rect(0, 0, bodyW, batteryH);
         var innerRect = bodyRect.Deflate(inset);
 
-        // Draw layers back-to-front
         DrawAmbientGlow(context, w, h);
         DrawGlassBody(context, bodyRect, cornerR, p);
         DrawInnerWell(context, innerRect, cornerR * 0.65, p);
@@ -93,8 +78,6 @@ internal class BatteryIndicatorControl : Control
         DrawTerminalCap(context, bodyW + termGap, batteryH, termW, p);
         DrawStatusBadge(context, bodyRect, badgeRadius, p);
     }
-
-    // ── Layer 0: Ambient glow ────────────────────────────────────
 
     private void DrawAmbientGlow(DrawingContext ctx, double w, double h)
     {
@@ -121,20 +104,13 @@ internal class BatteryIndicatorControl : Control
             new Rect(cx - radius, cy - radius, radius * 2, radius * 2));
     }
 
-    // ── Layer 1: Glass cylinder body ─────────────────────────────
-    //
-    // Simulates a horizontal glass cylinder using vertical gradients:
-    // bright specular at top → transparent mid → subtle reflected light at bottom.
-
     private static void DrawGlassBody(DrawingContext ctx, Rect rect, double cornerR, ThemePalette p)
     {
-        // Outer cylinder edge — subtle border
         var outerPen = new Pen(Vertical(
             (p.GlassEdgeTop, 0.0),
             (p.GlassEdgeMid, 0.5),
             (p.GlassEdgeBottom, 1.0)), 1.8);
 
-        // Glass body fill — cylindrical shading with transparency
         var glassFill = Vertical(
             (p.GlassTop, 0.0),
             (p.GlassUpper, 0.15),
@@ -144,7 +120,6 @@ internal class BatteryIndicatorControl : Control
 
         ctx.DrawRectangle(glassFill, outerPen, rect, cornerR, cornerR);
 
-        // Diffuse interior glow — gives depth to the glass
         var diffuse = new RadialGradientBrush
         {
             Center = new RelativePoint(0.5, 0.35, RelativeUnit.Relative),
@@ -161,8 +136,6 @@ internal class BatteryIndicatorControl : Control
         ctx.DrawRectangle(diffuse, null, rect, cornerR, cornerR);
     }
 
-    // ── Layer 2: Inner well (recessed cylinder interior) ──────────
-
     private static void DrawInnerWell(DrawingContext ctx, Rect rect, double cornerR, ThemePalette p)
     {
         var bg = Vertical(
@@ -172,7 +145,6 @@ internal class BatteryIndicatorControl : Control
 
         ctx.DrawRectangle(bg, null, rect, cornerR, cornerR);
 
-        // Top shadow — recessed edge
         var shadowRect = new Rect(rect.X, rect.Y, rect.Width, rect.Height * 0.15);
         var clip = new RectangleGeometry(rect, cornerR, cornerR);
         using (ctx.PushGeometryClip(clip))
@@ -183,13 +155,10 @@ internal class BatteryIndicatorControl : Control
         }
     }
 
-    // ── Layer 3: Cylindrical fill bar ────────────────────────────
-
     private void DrawFill(DrawingContext ctx, Rect inner, double cornerR, double pct)
     {
         var color = GetFillColor(Percentage);
 
-        // Background tint across the entire well
         var tintClip = new RectangleGeometry(inner, cornerR, cornerR);
         ctx.DrawGeometry(new SolidColorBrush(Color.FromArgb(30, color.R, color.G, color.B)),
             null, tintClip);
@@ -200,7 +169,6 @@ internal class BatteryIndicatorControl : Control
         var fillRect = new Rect(inner.X, inner.Y, fillW, inner.Height);
         var fillCornerR = Math.Min(cornerR, fillW * 0.5);
 
-        // Cylindrical fill gradient: light top → saturated mid → dark bottom
         var fillBrush = Vertical(
             (Lighten(color, 0.42), 0.0),
             (Lighten(color, 0.20), 0.15),
@@ -212,7 +180,6 @@ internal class BatteryIndicatorControl : Control
         {
             ctx.DrawRectangle(fillBrush, null, fillRect, fillCornerR, fillCornerR);
 
-            // Specular highlight on fill top
             var highlightH = Math.Max(1.5, inner.Height * 0.28);
             var highlightRect = new Rect(fillRect.X + 1, fillRect.Y, fillRect.Width - 2, highlightH);
             ctx.DrawRectangle(Vertical(
@@ -220,22 +187,18 @@ internal class BatteryIndicatorControl : Control
                 (White(30), 0.5),
                 (White(0), 1.0)), null, highlightRect, fillCornerR, fillCornerR);
 
-            // Bottom shadow on fill
             var shadowH = Math.Max(1.5, inner.Height * 0.18);
             var shadowRect = new Rect(fillRect.X + 1, fillRect.Bottom - shadowH, fillRect.Width - 2, shadowH);
             ctx.DrawRectangle(Vertical(
                 (Black(0), 0.0),
                 (Black(40), 1.0)), null, shadowRect, fillCornerR, fillCornerR);
 
-            // Left edge glow on fill (cylinder rim light)
             var edgeW = Math.Max(1.5, fillRect.Width * 0.06);
             ctx.DrawRectangle(Horizontal(
                 (White(55), 0.0),
                 (White(0), 1.0)), null, new Rect(fillRect.X, fillRect.Y, edgeW, fillRect.Height), fillCornerR, 0);
         }
     }
-
-    // ── Layer 4: Glass reflections over entire body ───────────────
 
     private static void DrawGlassReflections(DrawingContext ctx, Rect body, double cornerR)
     {
@@ -244,14 +207,12 @@ internal class BatteryIndicatorControl : Control
 
         var insetX = body.Width * 0.06;
 
-        // Primary specular band — top third of cylinder
         var specularH = body.Height * 0.32;
         ctx.DrawRectangle(Vertical(
             (White(55), 0.0),
             (White(30), 0.35),
             (White(0), 1.0)), null, new Rect(body.X, body.Y, body.Width, specularH));
 
-        // Thin bright specular line at top edge
         ctx.DrawRectangle(Horizontal(
             (White(0), 0.0),
             (White(80), 0.2),
@@ -260,36 +221,26 @@ internal class BatteryIndicatorControl : Control
             (White(0), 1.0)), null, new Rect(body.X + insetX, body.Y + body.Height * 0.08,
                           body.Width - insetX * 2, Math.Max(1.2, body.Height * 0.03)));
 
-        // ── Reflective beams (horizontal light bands across the glass) ──
-
-        // Upper beam — soft broad reflection sitting in the top-mid zone
         DrawLightBeam(ctx,
             new Rect(body.X + insetX, body.Y + body.Height * 0.14,
                      body.Width - insetX * 2, Math.Max(1.5, body.Height * 0.34)), 45, 60);
 
-        // Lower shadow beam — darker band in the bottom-mid zone
         var shadowY = body.Y + body.Height * 0.68;
         var shadowH = Math.Max(2.0, body.Height * 0.10);
         DrawShadowBeam(ctx,
             new Rect(body.X + insetX * 1.5, shadowY,
                      body.Width - insetX * 3, shadowH), 10, 16);
 
-        // Thin accent shadow line just below
         DrawShadowBeam(ctx,
             new Rect(body.X + insetX * 2, shadowY + shadowH + body.Height * 0.03,
                      body.Width - insetX * 4, Math.Max(1.0, body.Height * 0.035)), 6, 12);
 
-        // Bottom reflected light — subtle upward glow
         var reflH = body.Height * 0.15;
         ctx.DrawRectangle(Vertical(
             (White(0), 0.0),
             (White(12), 0.5),
             (White(22), 1.0)), null, new Rect(body.X, body.Bottom - reflH, body.Width, reflH));
     }
-
-    // ── Layer 5: Metallic terminal cap ───────────────────────────
-    //
-    // Small cylindrical nub with brushed-metal vertical gradient.
 
     private static void DrawTerminalCap(DrawingContext ctx, double x, double bodyH,
         double termW, ThemePalette p)
@@ -299,7 +250,6 @@ internal class BatteryIndicatorControl : Control
         var termRect = new Rect(x, termY, termW, termH);
         var termCornerR = Math.Min(termW * 0.35, termH * 0.25);
 
-        // Metallic cylinder gradient
         var metalBrush = Vertical(
             (p.MetalTop, 0.0),
             (p.MetalHighlight, 0.12),
@@ -311,7 +261,6 @@ internal class BatteryIndicatorControl : Control
         var metalPen = new Pen(new SolidColorBrush(p.MetalEdge), 0.8);
         ctx.DrawRectangle(metalBrush, metalPen, termRect, termCornerR, termCornerR);
 
-        // Specular highlight stripe
         var highlightW = termW * 0.5;
         var highlightRect = new Rect(x + (termW - highlightW) / 2, termY + 1, highlightW, termH - 2);
         ctx.DrawRectangle(Vertical(
@@ -321,8 +270,6 @@ internal class BatteryIndicatorControl : Control
             (White(8), 0.85),
             (White(18), 1.0)), null, highlightRect, termCornerR * 0.5, termCornerR * 0.5);
     }
-
-    // ── Layer 6: Status badge ────────────────────────────────────
 
     private void DrawStatusBadge(DrawingContext ctx, Rect bodyRect, double radius, ThemePalette p)
     {
@@ -387,8 +334,6 @@ internal class BatteryIndicatorControl : Control
             DrawBadgeIcon(ctx, cx, cy, r, ExclamationGeo);
     }
 
-    // ── Badge icons (loaded from Icons.axaml resource dictionary) ─────
-
     private static Geometry? _boltGeo;
     private static Geometry? _checkGeo;
     private static Geometry? _exclamationGeo;
@@ -404,9 +349,6 @@ internal class BatteryIndicatorControl : Control
     private static Geometry CheckGeo => _checkGeo ??= GetBadgeIcon("Icon.CheckFat");
     private static Geometry ExclamationGeo => _exclamationGeo ??= GetBadgeIcon("Icon.ExclamationMarkFill");
 
-    /// <summary>
-    /// Draws a pre-parsed icon geometry scaled and centered inside the badge.
-    /// </summary>
     private static void DrawBadgeIcon(DrawingContext ctx, double cx, double cy, double r,
         Geometry geo, IBrush? brush = null)
     {
@@ -427,8 +369,6 @@ internal class BatteryIndicatorControl : Control
         }
     }
 
-    // ── State helpers ────────────────────────────────────────────
-
     private bool IsLowOrCritical => Percentage < 40 && !IsCharging;
 
     private static Color GetFillColor(double pct) => pct switch
@@ -439,35 +379,26 @@ internal class BatteryIndicatorControl : Control
         _     => BadgeRed,
     };
 
-    // ── Colors ───────────────────────────────────────────────────
-
     private static readonly Color AppGreen   = Color.FromRgb(44, 162, 60);
     private static readonly Color BadgeBlue  = Color.FromRgb(60, 130, 210);
     private static readonly Color BadgeAmber = Color.FromRgb(225, 168, 32);
     private static readonly Color BadgeRed   = Color.FromRgb(220, 55, 42);
     private static readonly SolidColorBrush BoltGoldBrush = new(Color.FromRgb(0xFF, 0xD7, 0x60));
 
-    // ── Theme palettes ───────────────────────────────────────────
-
     private sealed record ThemePalette
     {
-        // Glass body
         public required Color GlassTop, GlassUpper, GlassMid, GlassLower, GlassBottom;
         public required Color GlassEdgeTop, GlassEdgeMid, GlassEdgeBottom;
         public required byte DiffuseAlpha;
-        // Inner well
         public required Color WellTop, WellMid, WellBottom;
         public required byte WellShadowAlpha;
-        // Metallic terminal
         public required Color MetalTop, MetalHighlight, MetalUpper, MetalMid, MetalLower, MetalBottom;
         public required Color MetalEdge;
-        // Badge
         public required byte BadgeShadowAlpha;
     }
 
     private static readonly ThemePalette DarkPalette = new()
     {
-        // Glass: transparent-ish dark cylinder with subtle edges
         GlassTop    = Color.FromArgb(160, 75, 78, 88),
         GlassUpper  = Color.FromArgb(140, 58, 62, 72),
         GlassMid    = Color.FromArgb(130, 42, 46, 56),
@@ -477,12 +408,10 @@ internal class BatteryIndicatorControl : Control
         GlassEdgeMid    = Color.FromArgb(80, 90, 95, 110),
         GlassEdgeBottom = Color.FromArgb(100, 110, 115, 130),
         DiffuseAlpha = 22,
-        // Inner well: deep dark recess
         WellTop    = Color.FromRgb(14, 16, 24),
         WellMid    = Color.FromRgb(24, 27, 36),
         WellBottom = Color.FromRgb(20, 22, 30),
         WellShadowAlpha = 40,
-        // Metal terminal: brushed steel
         MetalTop       = Color.FromRgb(155, 160, 172),
         MetalHighlight = Color.FromRgb(200, 205, 215),
         MetalUpper     = Color.FromRgb(170, 175, 185),
@@ -495,7 +424,6 @@ internal class BatteryIndicatorControl : Control
 
     private static readonly ThemePalette LightPalette = new()
     {
-        // Glass: bright translucent cylinder
         GlassTop    = Color.FromArgb(180, 235, 238, 244),
         GlassUpper  = Color.FromArgb(160, 220, 224, 232),
         GlassMid    = Color.FromArgb(145, 208, 212, 220),
@@ -505,12 +433,10 @@ internal class BatteryIndicatorControl : Control
         GlassEdgeMid    = Color.FromArgb(100, 175, 180, 192),
         GlassEdgeBottom = Color.FromArgb(120, 185, 190, 200),
         DiffuseAlpha = 35,
-        // Inner well: light recess
         WellTop    = Color.FromRgb(200, 204, 214),
         WellMid    = Color.FromRgb(218, 222, 230),
         WellBottom = Color.FromRgb(210, 214, 222),
         WellShadowAlpha = 20,
-        // Metal terminal: polished chrome
         MetalTop       = Color.FromRgb(225, 228, 235),
         MetalHighlight = Color.FromRgb(248, 250, 255),
         MetalUpper     = Color.FromRgb(232, 235, 242),

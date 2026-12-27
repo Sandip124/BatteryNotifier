@@ -3,10 +3,8 @@ using System.Collections.Generic;
 
 namespace BatteryNotifier.Avalonia.Models;
 
-/// <summary>A selectable "pause notifications for" duration. Null duration = until manually resumed.</summary>
 public sealed record PauseOption(string Label, TimeSpan? Duration);
 
-/// <summary>Single source of truth for the pause durations offered from the tray menu and the main window.</summary>
 public static class NotificationPauseOptions
 {
     public static readonly IReadOnlyList<PauseOption> All =

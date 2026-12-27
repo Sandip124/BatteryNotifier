@@ -10,8 +10,6 @@
 
     <StackPanel Spacing="10">
 
-        <!-- ── Header: label + actions ── -->
-        <!-- Delete button — top right, separate from actions -->
         <Button Click="OnDeleteAlertClick"
                 Theme="{StaticResource PrimaryButton}"
                 HorizontalAlignment="Right"
@@ -27,7 +25,6 @@
                       Foreground="{DynamicResource AppSubtleText}" Opacity="0.6" />
         </Button>
 
-        <!-- Header: label + toggle + preview -->
         <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center" Margin="0,2,0,0">
             <TextBlock Grid.Column="0" Text="{Binding Label}"
                        FontSize="14" FontWeight="SemiBold"
@@ -35,7 +32,6 @@
                        VerticalAlignment="Center"
                        IsVisible="{Binding IsDefault}" />
 
-            <!-- Custom alerts: read-only label + pencil (avoids a long title stretching the input) -->
             <Grid Grid.Column="0" ColumnDefinitions="Auto,Auto"
                   VerticalAlignment="Center" Margin="0,0,10,0"
                   IsVisible="{Binding ShowLabelDisplay}">
@@ -55,7 +51,6 @@
                 </Button>
             </Grid>
 
-            <!-- Custom alerts: inline editor + check button (accept without pressing Enter) -->
             <Grid Grid.Column="0" ColumnDefinitions="Auto,Auto"
                   VerticalAlignment="Center" Margin="0,0,10,0"
                   IsVisible="{Binding ShowLabelEditor}">
@@ -68,7 +63,6 @@
                          LostFocus="OnLabelEditLostFocus"
                          KeyDown="OnLabelEditKeyDown">
                     <TextBox.Styles>
-                        <!-- Keep the field transparent in every state, incl. focus/hover -->
                         <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
                             <Setter Property="Background" Value="Transparent" />
                         </Style>
@@ -94,7 +88,6 @@
                           VerticalAlignment="Center" />
         </Grid>
 
-        <!-- ── Range section ── -->
         <StackPanel Spacing="4">
             <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0" VerticalAlignment="Center"
@@ -117,9 +110,7 @@
                                   HorizontalAlignment="Stretch" />
         </StackPanel>
 
-        <!-- ── Sound + Flash color row ── -->
         <Grid ColumnDefinitions="*,12,*" Margin="0,2,0,0">
-            <!-- Sound picker -->
             <StackPanel Grid.Column="0" Spacing="4">
                 <TextBlock FontSize="12" Foreground="{DynamicResource AppSubtleText}">Sound</TextBlock>
                 <Button Command="{Binding OpenSoundPickerCommand}"
@@ -148,7 +139,6 @@
                                    FontSize="11.5"
                                    VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis" />
-                        <!-- Up/down caret signals a selectable value -->
                         <PathIcon Grid.Column="2"
                                   Data="{StaticResource Icon.CaretUpDown}"
                                   Width="11" Height="11"
@@ -158,7 +148,6 @@
                 </Button>
             </StackPanel>
 
-            <!-- Flash color palette -->
             <StackPanel Grid.Column="2" Spacing="4">
                 <TextBlock FontSize="12" Foreground="{DynamicResource AppSubtleText}">Flash Color</TextBlock>
                 <ListBox ItemsSource="{x:Static vm:AlertRowViewModel.FlashColorOptions}"
@@ -167,7 +156,6 @@
                         Background="Transparent"
                          Padding="0">
                     <ListBox.Styles>
-                        <!-- Strip the default list-item chrome so items read as bare swatches -->
                         <Style Selector="ListBoxItem">
                             <Setter Property="Padding" Value="0" />
                             <Setter Property="Margin" Value="0" />
@@ -189,7 +177,6 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:FlashColorOption">
                             <Panel Width="26" Height="26" ToolTip.Tip="{Binding Name}">
-                                <!-- Ring shown on the selected swatch -->
                                 <Border Width="26" Height="26" CornerRadius="13"
                                         BorderThickness="2"
                                         BorderBrush="{DynamicResource AppForeground}"
@@ -206,11 +193,9 @@
             </StackPanel>
         </Grid>
 
-        <!-- Divider separating the action from the settings above -->
         <Border Height="1" Margin="0,4,0,0" Opacity="0.6"
                 Background="{DynamicResource AppCardBorder}" />
 
-        <!-- Preview alert — footer action (toggle: click again to stop) -->
         <Button Command="{Binding PreviewCommand}"
                 HorizontalAlignment="Stretch"
                 HorizontalContentAlignment="Center"

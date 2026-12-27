@@ -4,34 +4,23 @@ using BatteryNotifier.Core.Utils;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Provides varied notification messages based on battery level and escalation count.
-/// Each escalation step picks from level-appropriate templates to avoid repetitive wording.
-/// </summary>
 public static class NotificationTemplates
 {
-    // ── Low Battery ──────────────────────────────────────────────
-
-    // Level tiers: Critical (≤10%), Very Low (11-20%), Low (21-threshold)
     private static readonly string[][] LowBatteryCritical =
     [
-        // Escalation 0 (first notification)
         [
             "Battery at {0}% — critically low! Plug in immediately.",
             "Only {0}% battery remaining. Save your work and charge now!",
             "Critical: {0}% left. Your device may shut down soon.",
         ],
-        // Escalation 1
         [
             "Still at {0}% and dropping. Please connect your charger.",
             "Battery hasn't recovered — {0}% left. Charge urgently.",
         ],
-        // Escalation 2
         [
             "Battery critical at {0}%! Risk of data loss if not charged.",
             "Urgent: only {0}% power. Plug in now to avoid shutdown.",
         ],
-        // Escalation 3 (final before silence)
         [
             "Final warning: {0}% battery. Charging is essential now.",
         ],
@@ -77,9 +66,6 @@ public static class NotificationTemplates
         ],
     ];
 
-    // ── Full Battery ─────────────────────────────────────────────
-
-    // Level tiers: Fully Charged (100%), Nearly Full (97-99%), Full (threshold-96%)
     private static readonly string[][] FullBatteryComplete =
     [
         [
@@ -140,13 +126,6 @@ public static class NotificationTemplates
         ],
     ];
 
-    // ── Public API ───────────────────────────────────────────────
-
-    /// <summary>
-    /// Gets a low battery message appropriate for the battery level and escalation count.
-    /// </summary>
-    /// <param name="level">Current battery percentage (0-100)</param>
-    /// <param name="escalation">How many times this tag has notified (0-based)</param>
     public static string GetLowBatteryMessage(int level, int escalation)
     {
         var templates = level switch
@@ -159,11 +138,6 @@ public static class NotificationTemplates
         return PickMessage(templates, escalation, level);
     }
 
-    /// <summary>
-    /// Gets a full battery message appropriate for the battery level and escalation count.
-    /// </summary>
-    /// <param name="level">Current battery percentage (0-100)</param>
-    /// <param name="escalation">How many times this tag has notified (0-based)</param>
     public static string GetFullBatteryMessage(int level, int escalation)
     {
         var templates = level switch
@@ -176,10 +150,6 @@ public static class NotificationTemplates
         return PickMessage(templates, escalation, level);
     }
 
-    /// <summary>
-    /// Gets a message for a multi-level alert, keyed off <see cref="BatteryAlert.Tone"/> so the
-    /// wording always matches the accent color.
-    /// </summary>
     public static string GetAlertMessage(BatteryAlert alert, int currentLevel, int escalation) => alert.Tone switch
     {
         AlertTone.Low => GetLowBatteryMessage(currentLevel, escalation),

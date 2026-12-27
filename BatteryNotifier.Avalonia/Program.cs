@@ -18,7 +18,6 @@ sealed class Program
     {
         VelopackApp.Build().Run();
 
-        // Initialize logging
         BatteryNotifierLoggerConfig.InitializeLogger();
         BatteryNotifierAppLogger.LogStartup();
 
@@ -30,7 +29,6 @@ sealed class Program
             return;
         }
 
-        // Global exception handlers
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
             BatteryNotifierAppLogger.Fatal(
@@ -42,8 +40,8 @@ sealed class Program
 
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {
-            // Avalonia on Linux tries to connect to com.canonical.AppMenu.Registrar
-            // (Unity global menu) which doesn't exist on modern GNOME — harmless, suppress it.
+            // Linux: Avalonia looks for the Unity global menu, which GNOME does not have. The error is
+            // harmless.
             if (e.Exception.InnerException is Tmds.DBus.Protocol.DBusErrorReplyException dbus
                 && dbus.ErrorName == "org.freedesktop.DBus.Error.ServiceUnknown")
             {
@@ -52,7 +50,7 @@ sealed class Program
             }
 
             BatteryNotifierAppLogger.Error(e.Exception, "Unobserved task exception");
-            e.SetObserved(); // Prevent process termination
+            e.SetObserved();
         };
 
         try
@@ -74,9 +72,7 @@ sealed class Program
 
     public static AppBuilder BuildAvaloniaApp()
     {
-        // On Wayland, GNOME's Mutter adds server-side decorations to XWayland windows
-        // and ignores _MOTIF_WM_HINTS, so SystemDecorations.None has no effect.
-        // Force pure X11 to ensure decoration removal works as expected.
+        // Linux: on Wayland, Mutter decorates XWayland windows whatever the app asks, so force X11.
         if (OperatingSystem.IsLinux() &&
             !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
         {

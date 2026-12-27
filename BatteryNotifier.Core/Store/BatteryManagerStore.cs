@@ -9,8 +9,7 @@ public sealed class BatteryManagerStore
 
     private BatteryManagerStore() { }
 
-    // Volatile fields ensure reads from the UI thread see the latest writes from the timer thread.
-    // double uses Interlocked because volatile is not valid for 64-bit types on 32-bit platforms.
+    // .NET: volatile is not allowed on double, so that field uses Interlocked.
     private volatile BatteryState _batteryState;
     private volatile int _batteryLifeRemaining;
     private double _batteryLifePercent;
@@ -59,7 +58,6 @@ public sealed class BatteryManagerStore
         Interlocked.Exchange(ref _batteryLifePercent, currentStatusBatteryLifePercent);
     }
 }
-
 
 public enum BatteryState
 {

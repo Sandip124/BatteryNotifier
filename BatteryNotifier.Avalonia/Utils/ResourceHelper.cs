@@ -3,10 +3,8 @@ using Avalonia.Media;
 
 namespace BatteryNotifier.Avalonia.Utils;
 
-/// <summary>Shared lookups for app resources.</summary>
 public static class ResourceHelper
 {
-    /// <summary>Resolves a <see cref="Geometry"/> resource by key from app + merged dictionaries.</summary>
     public static Geometry? ResolveGeometry(string key)
     {
         var app = Application.Current;

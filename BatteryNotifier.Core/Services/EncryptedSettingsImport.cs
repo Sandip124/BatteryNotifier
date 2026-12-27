@@ -2,11 +2,8 @@ using System.Security.Cryptography;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Reads the settings file of app 4.2.1 and earlier, which was encrypted, so an upgrade keeps the
-/// user's alerts. The next save writes plain JSON. Delete this once those versions are out of use,
-/// together with the ProtectedData package.
-/// </summary>
+// Compat: app 4.2.1 and earlier encrypted the settings. Delete this class and the ProtectedData package when
+// they are out of use.
 internal static class EncryptedSettingsImport
 {
     private const int NonceSize = 12;
@@ -16,11 +13,11 @@ internal static class EncryptedSettingsImport
     {
         var keyPath = Path.Combine(settingsDirectory, ".settings.key");
 #if WINDOWS
-        // Older Windows versions used the key file too; later ones deleted it and used DPAPI.
+        // Compat: older Windows versions used the key file too. Later ones deleted it and used DPAPI.
         if (!File.Exists(keyPath))
             return ProtectedData.Unprotect(file, null, DataProtectionScope.CurrentUser);
 #endif
-        // Layout: nonce, tag, ciphertext.
+        // Compat: the file holds the nonce, the tag, then the ciphertext.
         var data = file.AsSpan();
         var json = new byte[Math.Max(0, data.Length - NonceSize - TagSize)];
         using var aes = new AesGcm(File.ReadAllBytes(keyPath), TagSize);

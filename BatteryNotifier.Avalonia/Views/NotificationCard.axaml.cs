@@ -15,19 +15,15 @@ namespace BatteryNotifier.Avalonia.Views;
 
 public partial class NotificationCard : Window
 {
-    // Entrance/exit animation tuning.
-    private const double HiddenScale = 0.9;          // shrink factor for the hidden state
-    private const int SlideOffsetPx = 12;            // distance the card slides toward its edge
+    private const double HiddenScale = 0.9;
+    private const int SlideOffsetPx = 12;
 
     private static readonly TimeSpan AnimOutDuration = TimeSpan.FromMilliseconds(300);
-    // The bar moves about 23 pixels a second on a 2x display, so this is one pixel per tick.
     private static readonly TimeSpan ProgressTickInterval = TimeSpan.FromMilliseconds(50);
-    // Ignore clicks right after the card appears so an in-flight click doesn't dismiss it unseen.
     private static readonly TimeSpan ClickSettleDelay = TimeSpan.FromMilliseconds(450);
     private const double HoverHighlightOpacity = 0.05;
 
     private static readonly TransformOperations Visible = TransformOperations.Parse("scale(1,1) translate(0px,0px)");
-    // Hidden state emanates from the docked corner; recomputed per position by SetAnchor.
     private TransformOperations _hidden = BuildHiddenTransform(0, -SlideOffsetPx);
 
     private DispatcherTimer? _progressTimer;
@@ -39,10 +35,6 @@ public partial class NotificationCard : Window
         InitializeComponent();
     }
 
-    /// <summary>
-    /// Aligns the entrance/exit animation with the on-screen notification position so the card
-    /// grows and slides from the corner/edge it's docked to (not always the top). Call before Show().
-    /// </summary>
     public void SetAnchor(NotificationPosition position)
     {
         var (originX, originY) = AnchorOrigin(position);
@@ -52,7 +44,6 @@ public partial class NotificationCard : Window
         CardBorder.RenderTransform = _hidden;
     }
 
-    /// <summary>Origin at the docked corner: X ∈ {0 left, 0.5 center, 1 right}, Y ∈ {0 top, 1 bottom}.</summary>
     private static (double X, double Y) AnchorOrigin(NotificationPosition position) => position switch
     {
         NotificationPosition.TopLeft => (0, 0),
@@ -64,7 +55,6 @@ public partial class NotificationCard : Window
         _ => (0.5, 0),
     };
 
-    /// <summary>Slide the hidden state toward the anchored edge: origin 0 → -N, 0.5 → 0, 1 → +N.</summary>
     private static int SlideForOrigin(double origin) => (int)((origin - 0.5) * 2 * SlideOffsetPx);
 
     private static TransformOperations BuildHiddenTransform(int offsetX, int offsetY) =>
@@ -80,8 +70,7 @@ public partial class NotificationCard : Window
         CardBorder.Opacity = 0;
         CardBorder.RenderTransform = _hidden;
 
-        // Flip to visible only after the hidden frame renders (two render hops), so the
-        // slide/scale transition animates instead of snapping when the UI thread is busy.
+        // Avalonia: a transition needs one rendered frame in the old state, which takes two render passes.
         Dispatcher.UIThread.Post(() =>
             Dispatcher.UIThread.Post(() =>
             {
@@ -123,11 +112,9 @@ public partial class NotificationCard : Window
 
         _progressTimer?.Stop();
 
-        // Animate out toward the docked corner (mirrors the entrance)
         CardBorder.Opacity = 0;
         CardBorder.RenderTransform = _hidden;
 
-        // Wait for the transition to finish
         await Task.Delay(AnimOutDuration).ConfigureAwait(true);
 
         if (DataContext is NotificationCardViewModel vm)
@@ -160,8 +147,6 @@ public partial class NotificationCard : Window
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if (_showTime != default && DateTime.UtcNow - _showTime < ClickSettleDelay) return;
 
-        // Clicking the card body opens the app; the dismiss (X) button, handled separately
-        // via DismissButton_Click, just closes the card without opening the window.
         TrayIconService.ShowMainWindow();
         Dismiss(userInitiated: true);
     }
@@ -183,7 +168,7 @@ public partial class NotificationCard : Window
             objc_msgSend_IntPtr(nsWindow, sel_registerName("setLevel:"),
                 (IntPtr)ScreenFlashOverlay.NsWindowLevelAboveScreenSaver);
         }
-        catch { /* best effort */ }
+        catch { }
     }
 
     [DllImport("/usr/lib/libobjc.dylib")]

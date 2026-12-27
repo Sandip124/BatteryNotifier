@@ -20,7 +20,6 @@
             PointerPressed="DragHandle_PointerPressed">
     <Grid RowDefinitions="Auto,*">
 
-        <!-- Close button (no background, no title) -->
         <Button Grid.Row="0"
                 Theme="{StaticResource PrimaryButton}"
                 x:Name="CloseButton"
@@ -33,19 +32,16 @@
                       Foreground="{DynamicResource AppSubtleText}" />
         </Button>
 
-        <!-- Content -->
         <StackPanel Grid.Row="1" Spacing="10"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     Margin="24,0,24,20">
 
-            <!-- Logo -->
             <Image Source="/Assets/BatteryNotifierLogo.png"
                    Width="52" Height="52"
                    HorizontalAlignment="Center"
                    RenderOptions.BitmapInterpolationMode="MediumQuality" />
 
-            <!-- App name + version -->
             <StackPanel Spacing="6" HorizontalAlignment="Center">
                 <TextBlock Text="BatteryNotifier"
                            FontSize="18" FontWeight="Bold"
@@ -58,7 +54,6 @@
                 <StackPanel Orientation="Horizontal" Spacing="5"
                             HorizontalAlignment="Center" IsVisible="False"
                             x:Name="UpdateRow">
-                    <!-- Spinning cue while checking for updates -->
                     <PathIcon x:Name="UpdateSpinner"
                               Data="{StaticResource Icon.Spinner}"
                               Width="11" Height="11"
@@ -87,21 +82,18 @@
                 </StackPanel>
             </StackPanel>
 
-            <!-- Description -->
             <TextBlock Text="Cross-platform battery monitoring and notification app."
                        FontSize="12"
                        TextAlignment="Center"
                        TextWrapping="Wrap"
                        Foreground="{DynamicResource AppSubtleText}" />
 
-            <!-- Author -->
             <TextBlock FontSize="11"
                        TextAlignment="Center"
                        Foreground="{DynamicResource AppSubtleText}">
                 <Run Text="by " /><Run Text="Sandip Choudhary" FontWeight="SemiBold" />
             </TextBlock>
 
-            <!-- View on GitHub -->
             <Button Theme="{StaticResource SecondaryButton}"
                     x:Name="ViewSourceButton"
                     FontSize="12" Padding="10,6"

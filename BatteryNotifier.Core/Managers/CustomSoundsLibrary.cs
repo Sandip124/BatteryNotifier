@@ -2,11 +2,6 @@ using BatteryNotifier.Core.Utils;
 
 namespace BatteryNotifier.Core.Managers;
 
-/// <summary>
-/// Manages a library of user-imported custom sound files stored in the app's data directory.
-/// Sound files are copied on import so they persist regardless of the original file's location.
-/// Settings format: "custom:filename.wav" (filename only, resolved at runtime).
-/// </summary>
 public static class CustomSoundsLibrary
 {
     public const string Prefix = "custom:";
@@ -25,17 +20,12 @@ public static class CustomSoundsLibrary
 
     public static string ToSettingsValue(string fileName) => Prefix + fileName;
 
-    /// <summary>
-    /// Resolves a "custom:filename.wav" settings value to a full file path.
-    /// Returns null if the file doesn't exist (deleted externally).
-    /// </summary>
     public static string? Resolve(string? settingsValue)
     {
         var fileName = GetFileName(settingsValue);
         if (string.IsNullOrEmpty(fileName))
             return null;
 
-        // Prevent path traversal — only allow simple filenames
         if (fileName.Contains(Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
             fileName.Contains(Path.AltDirectorySeparatorChar, StringComparison.Ordinal) ||
             fileName.Contains('\0', StringComparison.Ordinal))
@@ -45,10 +35,6 @@ public static class CustomSoundsLibrary
         return File.Exists(path) ? path : null;
     }
 
-    /// <summary>
-    /// Imports a sound file into the library by copying it to the sounds directory.
-    /// Returns the filename used (may differ from source if collision occurred), or null on failure.
-    /// </summary>
     public static string? Import(string sourcePath)
     {
         if (!ValidateSourceFile(sourcePath))
@@ -63,7 +49,6 @@ public static class CustomSoundsLibrary
         var targetName = GetUniqueFileName(originalName);
         var targetPath = Path.Combine(SoundsDir, targetName);
 
-        // Atomic copy: write to .tmp then rename
         var tmpPath = targetPath + ".tmp";
         try
         {
@@ -78,7 +63,6 @@ public static class CustomSoundsLibrary
         }
     }
 
-    /// <summary>Returns filenames of all imported custom sounds.</summary>
     public static IReadOnlyList<string> ListAll()
     {
         if (!Directory.Exists(SoundsDir))
@@ -96,7 +80,6 @@ public static class CustomSoundsLibrary
         return files;
     }
 
-    /// <summary>Deletes an imported sound by filename. Returns true if deleted.</summary>
     public static bool Delete(string fileName)
     {
         if (string.IsNullOrEmpty(fileName) ||
@@ -108,7 +91,6 @@ public static class CustomSoundsLibrary
         if (!File.Exists(path)) return false;
         File.Delete(path);
         return true;
-
     }
 
     private static bool ValidateSourceFile(string path)

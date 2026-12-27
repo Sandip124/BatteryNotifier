@@ -1,4 +1,4 @@
-﻿namespace BatteryNotifier.Core.Utils
+namespace BatteryNotifier.Core.Utils
 {
     public sealed class Debouncer : IDisposable
     {
@@ -21,7 +21,6 @@
                 _taskToRun = task;
                 _timer?.Dispose();
 
-                // Create a new timer that fires once after the interval
                 _timer = new Timer(_ =>
                 {
                     lock (_lock)
@@ -36,8 +35,7 @@
                         }
                         catch (Exception)
                         {
-                            // Swallow — an unhandled exception on a ThreadPool timer
-                            // callback would crash the process.
+                            // .NET: an unhandled exception in a timer callback ends the process.
                         }
                     }
                 }, null, interval, Timeout.Infinite);

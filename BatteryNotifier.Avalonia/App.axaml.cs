@@ -26,7 +26,6 @@ public class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        // Register bundled sounds resolver so Core can resolve "bundled:" prefixed paths
         Core.Managers.BuiltInSounds.ExternalResolver = settingsValue =>
             BundledSounds.IsBundled(settingsValue) ? BundledSounds.Resolve(settingsValue) : null;
 
@@ -34,7 +33,6 @@ public class App : Application
         {
             var settings = AppSettings.Instance;
 
-            // Apply theme from saved settings
             RequestedThemeVariant = settings.ThemeMode switch
             {
                 ThemeMode.Light => ThemeVariant.Light,
@@ -42,7 +40,6 @@ public class App : Application
                 _ => ThemeVariant.Default
             };
 
-            // Set shutdown mode to explicit — app stays alive when window is hidden
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
             var mainWindow = new MainWindow
@@ -50,7 +47,6 @@ public class App : Application
                 DataContext = new MainWindowViewModel(),
             };
 
-            // Load a platform-appropriate icon size for the window title bar.
             try
             {
                 using var iconStream = AssetLoader.Open(
@@ -59,27 +55,21 @@ public class App : Application
             }
             catch
             {
-                // Falls back to the .ico set in XAML
             }
 
-            // Hide to tray on window close (not actually close).
             mainWindow.Closing += (_, args) =>
             {
                 args.Cancel = true;
 
-                // Skip while a dialog (About, Sound Picker) is open, so settings work is not
-                // hidden out from under the user.
                 if (mainWindow.OwnedWindows.Count == 0)
                     mainWindow.HideToTray();
             };
 
-            // Startup registration is handled in SettingsViewModel when the user toggles it.
-            // Do NOT call SetStartup(true) here — it re-registers on every launch,
-            // and on macOS the launchctl load would spawn a duplicate instance.
+            // macOS: do not call SetStartup here. launchctl would start a second instance.
 
             if (OperatingSystem.IsLinux())
             {
-                // Linux has no dependable tray, so the window starts in the dock (see HideToTray).
+                // Linux: GNOME shows no tray icons by default, so the window starts in the dock.
                 mainWindow.ShowInTaskbar = true;
                 if (settings.StartMinimized)
                     mainWindow.WindowState = WindowState.Minimized;
@@ -88,8 +78,8 @@ public class App : Application
             }
             else
             {
-                // The lifetime shows whatever MainWindow holds when startup ends, so assign it
-                // after that: the app then starts as a tray icon only.
+                // Avalonia: the lifetime shows whatever MainWindow holds when startup ends, so assign it
+                // later to start hidden.
                 Dispatcher.UIThread.Post(() =>
                 {
                     desktop.MainWindow = mainWindow;
@@ -116,7 +106,7 @@ public class App : Application
         _trayIconService.Initialize();
         EfficiencyModeService.SetWindowVisible(false);
 
-        // Screens belong to the UI thread; the rest of the report runs external tools.
+        // Avalonia: Screens can only be read on the UI thread.
         var displays = DiagnosticsCommand.DisplaysFrom(mainWindow);
         Task.Run(() => Core.Diagnostics.SystemDiagnostics.WriteReport(displays));
     }
@@ -128,7 +118,6 @@ public class App : Application
 
         try
         {
-
             var dialog = new Window
             {
                 Title = $"{Core.Constants.AppName} — Crash Detected",

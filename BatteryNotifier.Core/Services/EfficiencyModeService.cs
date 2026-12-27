@@ -4,10 +4,7 @@ using Serilog;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Asks the OS to run the app at low priority while it only sits in the tray: EcoQoS on Windows,
-/// a nice value on Linux. macOS needs no request, App Nap does this by itself.
-/// </summary>
+// macOS: App Nap lowers the priority by itself.
 public static class EfficiencyModeService
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("EfficiencyModeService");
@@ -48,8 +45,6 @@ public static class EfficiencyModeService
 
         Logger.Debug("Efficiency mode: {Enabled}", efficient);
     }
-
-    // ── Windows: EcoQoS via SetProcessInformation ──
 
 #if WINDOWS
     private const int ProcessPowerThrottling = 4;
@@ -97,19 +92,17 @@ public static class EfficiencyModeService
 #endif
     }
 
-    // ── Linux: nice (CPU scheduling priority) ──
-    // Unprivileged users can increase nice (lower priority) but cannot decrease it back.
-    // We only increase nice when entering efficiency mode and accept it's one-way.
+    // Linux: without privileges a process can raise its nice value but never lower it again.
 
     [DllImport("libc", EntryPoint = "setpriority")]
     private static extern int setpriority(int which, int who, int prio);
 
     private const int PRIO_PROCESS = 0;
-    private const int NiceEfficient = 10; // Moderate deprioritization (unprivileged max is 19)
+    private const int NiceEfficient = 10;
 
     private static void SetLinuxNice(bool enable)
     {
-        if (!enable) return; // Cannot lower nice value without privileges — skip
+        if (!enable) return;
 
         try
         {

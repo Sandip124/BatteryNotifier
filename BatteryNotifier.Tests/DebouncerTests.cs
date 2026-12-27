@@ -45,5 +45,4 @@ public class DebouncerTests
 
         Assert.False(executed);
     }
-
 }

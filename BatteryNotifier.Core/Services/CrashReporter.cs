@@ -6,33 +6,20 @@ using Serilog;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Handles crash detection, log collection, and user-initiated error reporting.
-///
-/// Security:
-/// - Rate limiting: max 1 report per hour (persisted to disk)
-/// - Content sanitization: markdown/HTML stripped, PII removed, content length bounded
-/// - Delivery: opens a pre-filled GitHub issue in the browser — user reviews before submitting
-/// </summary>
 public static class CrashReporter
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("CrashReporter");
 
     private const string CrashMarkerFileName = ".crash-report";
     private const int MaxLogLines = 200;
-    private const int MaxLogFileSize = 512 * 1024; // 512 KB per file
-    private const int MaxCrashMarkerSize = 64 * 1024; // 64 KB
-    private const int MaxLineLength = 500; // Truncate individual lines
+    private const int MaxLogFileSize = 512 * 1024;
+    private const int MaxCrashMarkerSize = 64 * 1024;
+    private const int MaxLineLength = 500;
 
     private static string DataDirectory => Constants.AppDataDirectory;
 
     private static string CrashMarkerPath => Path.Combine(DataDirectory, CrashMarkerFileName);
 
-    // ── Crash Marker ─────────────────────────────────────────────
-
-    /// <summary>
-    /// Write a crash marker file so the next launch knows a crash occurred.
-    /// </summary>
     public static void WriteCrashMarker(Exception? exception)
     {
         try
@@ -55,21 +42,15 @@ public static class CrashReporter
         }
         catch
         {
-            // Best effort — we're already crashing
         }
     }
 
-    /// <summary>
-    /// Check if a crash marker exists from a previous session.
-    /// Returns the crash details or null if no crash occurred.
-    /// </summary>
     public static string? DetectPreviousCrash()
     {
         try
         {
             if (!File.Exists(CrashMarkerPath)) return null;
 
-            // Size guard — reject suspiciously large markers
             var fileInfo = new FileInfo(CrashMarkerPath);
             if (fileInfo.Length > MaxCrashMarkerSize)
             {
@@ -101,11 +82,6 @@ public static class CrashReporter
         }
     }
 
-    // ── Log Collection ───────────────────────────────────────────
-
-    /// <summary>
-    /// Collects recent log entries, sanitized of PII and markdown, ready for sharing.
-    /// </summary>
     public static string CollectSanitizedLogs()
     {
         var sb = new StringBuilder();
@@ -130,8 +106,6 @@ public static class CrashReporter
         {
             if (!Directory.Exists(logDir)) return;
 
-            // Find the most recent log file matching the prefix.
-            // Validate filename format to prevent directory traversal via crafted filenames.
             var logFile = Directory.GetFiles(logDir, $"{prefix}*.log")
                 .Where(f => Regex.IsMatch(Path.GetFileName(f), @"^(app|errors)-\d{8}\.log$", RegexOptions.None, TimeSpan.FromSeconds(1)))
                 .OrderByDescending(File.GetLastWriteTimeUtc)
@@ -189,72 +163,45 @@ public static class CrashReporter
         }
     }
 
-    // ── Content Sanitization ─────────────────────────────────────
-
-    /// <summary>
-    /// Strips PII from a log line AND neutralizes markdown/HTML injection.
-    /// Log entries may contain user-controlled data (file paths from settings,
-    /// notification messages) that could embed malicious markdown links,
-    /// images, or HTML in the GitHub issue body.
-    /// </summary>
     private static string SanitizeLine(string line)
     {
-        // Truncate long lines (prevents single-line content bombs)
         if (line.Length > MaxLineLength)
             line = line[..MaxLineLength] + "…";
 
-        // PII removal
         var timeout = TimeSpan.FromSeconds(1);
         line = Regex.Replace(line, @"[A-Z]:\\Users\\[^\\]+", @"<drive>:\Users\<user>", RegexOptions.IgnoreCase, timeout);
         line = Regex.Replace(line, @"/(?:home|Users)/[^/\s]+", "/<home>/<user>", RegexOptions.None, timeout);
         line = Regex.Replace(line, @"MachineName"":\s*""[^""]+""", @"MachineName"": ""<redacted>""", RegexOptions.None, timeout);
         line = Regex.Replace(line, @"AppId"":\s*""[0-9a-f\-]{36}""", @"AppId"": ""<redacted>""", RegexOptions.IgnoreCase, timeout);
 
-        // Markdown/HTML injection prevention
-        // Inside ``` code fences most markdown is neutralized, but defense-in-depth:
         line = NeutralizeMarkdown(line);
 
         return line;
     }
 
-    /// <summary>
-    /// Neutralizes markdown and HTML constructs that could render as
-    /// clickable links, images, or formatted content in a GitHub issue.
-    /// </summary>
     private static string NeutralizeMarkdown(string text)
     {
         var timeout = TimeSpan.FromSeconds(1);
 
-        // Remove HTML tags entirely
         text = Regex.Replace(text, @"<[^>]+>", "", RegexOptions.None, timeout);
 
-        // Neutralize markdown links: [text](url) → [text](url)
-        // Replace the outer brackets to break the link syntax
         text = Regex.Replace(text, @"\[([^\]]*)\]\(([^)]*)\)", "⟦$1⟧($2)", RegexOptions.None, timeout);
 
-        // Neutralize markdown images: ![alt](url)
         text = Regex.Replace(text, @"!\[([^\]]*)\]\(([^)]*)\)", "⟦img:$1⟧($2)", RegexOptions.None, timeout);
 
-        // Neutralize bare URLs that GitHub auto-links (outside of code fences)
-        // We only do this for http/https — file:// and other schemes are already in code blocks
         var urlRegex = new Regex(@"https?://\S+", RegexOptions.None, timeout);
         text = urlRegex.Replace(text, match =>
         {
             var url = match.Value;
-            // Allow our own repo URL through
             if (url.StartsWith(Constants.SourceRepositoryUrl, StringComparison.OrdinalIgnoreCase))
                 return url;
-            // Break auto-linking by inserting a zero-width space after the protocol
+            // GitHub: a zero-width space stops a URL from becoming a link.
             return url.Replace("://", ":/\u200B/");
         });
 
         return text;
     }
 
-    /// <summary>
-    /// Sanitizes a single content value (OS description, error message, etc.)
-    /// for safe inclusion in the report.
-    /// </summary>
     private static string SanitizeContent(string value)
     {
         if (string.IsNullOrEmpty(value)) return string.Empty;
@@ -263,9 +210,6 @@ public static class CrashReporter
         return NeutralizeMarkdown(value);
     }
 
-    /// <summary>
-    /// Sanitizes an exception's stack trace and message.
-    /// </summary>
     private static string SanitizeException(Exception exception)
     {
         var sb = new StringBuilder();
@@ -290,19 +234,12 @@ public static class CrashReporter
         return sb.ToString();
     }
 
-    // ── Report Generation ────────────────────────────────────────
-
-    /// <summary>
-    /// Builds a crash report combining crash details and recent logs.
-    /// </summary>
     public static string BuildCrashReport(string crashDetails)
     {
         var sb = new StringBuilder();
         sb.AppendLine("## Crash Report");
         sb.AppendLine();
         sb.AppendLine("```");
-        // Re-sanitize the crash details even though they were sanitized at write time,
-        // because the marker file could have been modified between write and read.
         foreach (var line in crashDetails.Split('\n'))
             sb.AppendLine(SanitizeLine(line.TrimEnd()));
         sb.AppendLine("```");
@@ -311,10 +248,6 @@ public static class CrashReporter
         return sb.ToString();
     }
 
-    /// <summary>
-    /// Saves the report to a file and returns the path.
-    /// Not rate-limited (local file only, no external delivery).
-    /// </summary>
     public static string SaveReportToFile(string report)
     {
         try
@@ -327,7 +260,6 @@ public static class CrashReporter
 
             File.WriteAllText(filePath, report);
 
-            // Clean up old reports (keep last 10)
             var oldReports = Directory.GetFiles(reportsDir, "report-*.md")
                 .OrderByDescending(f => f)
                 .Skip(10);
@@ -344,5 +276,4 @@ public static class CrashReporter
             return string.Empty;
         }
     }
-
 }

@@ -4,9 +4,6 @@ using Serilog;
 
 namespace BatteryNotifier.Core.Utils;
 
-/// <summary>
-/// Runs a subprocess with ArgumentList (no shell injection), bounded output, and enforced timeout.
-/// </summary>
 internal static class ProcessRunner
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("ProcessRunner");
@@ -28,7 +25,7 @@ internal static class ProcessRunner
             process.StartInfo = psi;
             process.Start();
 
-            // Read asynchronously: a blocking read would wait on a hung process before any timeout applied.
+            // .NET: a blocking read would wait on a hung process before any timeout applied.
             var output = process.StandardOutput.ReadToEndAsync();
             if (!output.Wait(Constants.ProcessTimeoutMs))
             {

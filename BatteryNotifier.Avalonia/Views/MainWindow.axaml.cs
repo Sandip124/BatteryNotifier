@@ -51,14 +51,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
-        // Auto-hide like a taskbar/menu-bar flyout
         Deactivated += (_, _) => ScheduleAutoHideCheck();
         Activated += (_, _) => _activatedSinceShown = true;
 
-        // Linux WMs (GNOME, KDE) ignore ExtendClientAreaToDecorationsHint and draw
-        // their own title bar with min/max/close buttons. Remove decorations entirely
-        // on Linux so the app renders the same chromeless look as Windows/macOS.
-        // X11 does not support AcrylicBlur — use Transparent so rounded corners show.
+        // Linux: window managers ignore the client area hint and draw a title bar, and X11 has no acrylic
+        // blur.
         if (OperatingSystem.IsLinux())
         {
             WindowDecorations = WindowDecorations.None;
@@ -70,8 +67,7 @@ public partial class MainWindow : Window
     {
         base.OnPropertyChanged(change);
 
-        // WindowState counts as visibility here: on Linux we hide by minimizing, not unmapping,
-        // so IsVisible alone would keep reporting a window the user can no longer see.
+        // Linux: the window hides by minimizing, and IsVisible stays true.
         if ((change.Property == IsVisibleProperty || change.Property == WindowStateProperty)
             && DataContext is MainWindowViewModel vm)
         {
@@ -83,7 +79,6 @@ public partial class MainWindow : Window
     {
         base.OnDataContextChanged(e);
 
-        // Unsubscribe from previous DataContext to prevent leak
         if (_subscribedViewModel != null)
         {
             _subscribedViewModel.PropertyChanged -= OnViewModelPropertyChanged;
@@ -108,10 +103,6 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// Positions the window near the platform's notification area.
-    /// macOS: top-right (below menu bar). Windows/Linux: bottom-right (above taskbar).
-    /// </summary>
     public void PositionNearNotificationArea()
     {
         var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
@@ -125,14 +116,12 @@ public partial class MainWindow : Window
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
         {
-            // macOS: menu bar is at the top, tray icons are top-right
             Position = new PixelPoint(
                 workArea.Right - winWidth - TrayMargin,
                 workArea.Y + TrayMargin);
         }
         else
         {
-            // Windows / Linux: taskbar is typically at the bottom
             Position = new PixelPoint(
                 workArea.Right - winWidth - TrayMargin,
                 workArea.Bottom - winHeight - TrayMargin);
@@ -150,7 +139,7 @@ public partial class MainWindow : Window
     private void Logo_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        e.Handled = true; // don't also start a window drag via the title bar's handler
+        e.Handled = true;
         TrayIconService.OpenAbout();
     }
 
@@ -171,7 +160,6 @@ public partial class MainWindow : Window
         {
             var saved = new PixelPoint(settings.WindowPositionX.Value, settings.WindowPositionY.Value);
 
-            // Validate the saved position is still on a visible screen
             var isOnScreen = Screens.All.Any(screen => screen.WorkingArea.Contains(saved));
 
             if (isOnScreen)
@@ -203,8 +191,6 @@ public partial class MainWindow : Window
         if (e.PropertyName != nameof(MainWindowViewModel.CurrentView)) return;
         if (sender is not MainWindowViewModel vm) return;
 
-        // Only handle open — close is driven by SettingsCloseRequested event
-        // so the content stays visible during the slide-out animation
         if (vm.CurrentView != null)
             AnimateSettingsOpen();
     }
@@ -244,26 +230,10 @@ public partial class MainWindow : Window
         }, SettingsAnimDuration);
     }
 
-    // ── Flyout-style auto-hide ─────────────────────────────────────
-
-    /// <summary>
-    /// True when the window is actually on screen for the user. Not the same as
-    /// <see cref="Visual.IsVisible"/>: on Linux the window is minimized rather than unmapped —
-    /// both at startup (<c>App.axaml.cs</c>) and by <see cref="HideToTray"/> — so
-    /// <c>IsVisible</c> stays <c>true</c> the whole time it is off screen. Anything deciding
-    /// "shown or hidden?" must use this, or a hidden window can never be reopened.
-    /// </summary>
+    // Linux: a minimized window still reports IsVisible, so use this to ask whether the user can see it.
     public bool IsOnScreen => IsVisible && WindowState != WindowState.Minimized;
 
-    /// <summary>
-    /// Raises the window above other windows and focuses it.
-    ///
-    /// <see cref="Window.Activate"/> alone is only a request: on X11 it becomes a
-    /// <c>_NET_ACTIVE_WINDOW</c> message that mutter routinely refuses under focus-stealing
-    /// prevention, because the click went to the shell's panel rather than to us — the window
-    /// then stays buried behind whatever was in front. A brief <see cref="Window.Topmost"/> bump
-    /// forces the raise, and is dropped again right away so the window does not stay pinned.
-    /// </summary>
+    // Linux: Mutter refuses Activate after a click in the panel, so raise the window with Topmost.
     public void BringToFront()
     {
         Activate();
@@ -274,9 +244,6 @@ public partial class MainWindow : Window
         DispatcherTimer.RunOnce(() => Topmost = false, TimeSpan.FromMilliseconds(TopmostBumpMs));
     }
 
-    /// <summary>
-    /// Schedules a deferred re-check of whether the window should auto-hide.
-    /// </summary>
     public void ScheduleAutoHideCheck()
     {
         if (!Dispatcher.UIThread.CheckAccess())
@@ -290,10 +257,6 @@ public partial class MainWindow : Window
         DispatcherTimer.RunOnce(EvaluateAutoHide, TimeSpan.FromMilliseconds(AutoHideGraceMs));
     }
 
-    /// <summary>
-    /// Call immediately after programmatically showing the window so the brief
-    /// activation settle (a stray Deactivated during Show) doesn't hide it again.
-    /// </summary>
     public void NotifyShown() => _suppressAutoHideUntil = DateTime.UtcNow + ShowSettleTime;
 
     private void EvaluateAutoHide()
@@ -308,9 +271,8 @@ public partial class MainWindow : Window
         }
         if (OwnedWindows.Count > 0) return;
 
-        // Linux/Wayland compositors often show a window without giving it focus, so a window
-        // re-opened from the tray can get a stray Deactivated it never recovers from. Only
-        // auto-hide a window the user actually focused at least once since it was shown.
+        // Linux: a window can be shown without focus and then get a stray Deactivated, so hide only after a
+        // real activation.
         if (OperatingSystem.IsLinux() && !_activatedSinceShown) return;
 
         var appFocused = AppFocusTracker.IsApplicationFocused();
@@ -331,19 +293,12 @@ public partial class MainWindow : Window
         return false;
     }
 
-    /// <summary>
-    /// Hides the window to the tray and restores efficiency mode
-    /// </summary>
     public void HideToTray()
     {
         Logger.Debug("HideToTray: isVisible={IsVisible} state={State}", IsVisible, WindowState);
         _activatedSinceShown = false;
 
-        // Linux has no tray we can count on: GNOME ships none by default, and the SNI host that
-        // draws it can be absent or restart at any time, taking the icon with it (see
-        // StatusNotifierWatcherMonitor). Unmapping the window there can strand it with no way
-        // back — so minimize instead. The window stays in the dock and Alt-Tab, where one click
-        // restores it, which is also how App.axaml.cs already starts up on Linux.
+        // Linux: the tray can be missing, which would strand an unmapped window, so minimize to the dock.
         if (OperatingSystem.IsLinux())
         {
             WindowState = WindowState.Minimized;

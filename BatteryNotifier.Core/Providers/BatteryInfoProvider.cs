@@ -117,7 +117,6 @@ public sealed class BatteryInfoProvider
         return info;
     }
 
-    // Logs the battery-fetch approach + values, but only when they change (polling runs every ~1s).
     private static string _lastBatteryDiag = "";
     private static void LogBatteryDiag(string approach, BatteryInfo info, string? extra = null)
     {
@@ -181,10 +180,8 @@ public sealed class BatteryInfoProvider
     private static long? ReadLongSys(string dir, string file) =>
         long.TryParse(ReadSys(dir, file), out var v) ? v : null;
 
-    // ── Windows: kernel32 GetSystemPowerStatus ──
-    // More reliable than WMI Win32_Battery for real-time battery state.
-    // WMI BatteryStatus values (1=Other,2=Unknown,6=Charging) are often
-    // misinterpreted and slow to query; GetSystemPowerStatus is instant.
+    // Windows: WMI Win32_Battery is slow and its status values are ambiguous. GetSystemPowerStatus is
+    // instant.
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -193,12 +190,12 @@ public sealed class BatteryInfoProvider
     [StructLayout(LayoutKind.Sequential)]
     private struct SystemPowerStatus
     {
-        public byte ACLineStatus; // 0=Offline, 1=Online, 255=Unknown
-        public byte BatteryFlag; // 1=High, 2=Low, 4=Critical, 8=Charging, 128=NoBattery, 255=Unknown
-        public byte BatteryLifePercent; // 0–100, or 255=Unknown
-        public byte SystemStatusFlag; // 0 or 1 (power saver)
-        public int BatteryLifeTime; // Seconds remaining, or -1
-        public int BatteryFullLifeTime; // Seconds to full charge, or -1
+        public byte ACLineStatus;
+        public byte BatteryFlag;
+        public byte BatteryLifePercent;
+        public byte SystemStatusFlag;
+        public int BatteryLifeTime;
+        public int BatteryFullLifeTime;
     }
 
     private static BatteryInfo GetBatteryInfoWindows()
@@ -214,7 +211,6 @@ public sealed class BatteryInfoProvider
         if (!GetSystemPowerStatus(out var ps))
             return info;
 
-        // No battery installed
         if ((ps.BatteryFlag & 128) != 0)
         {
             info.BatteryChargeStatus = BatteryChargeStatus.NoSystemBattery;
@@ -222,7 +218,6 @@ public sealed class BatteryInfoProvider
             return info;
         }
 
-        // AC line status
         info.PowerLineStatus = ps.ACLineStatus switch
         {
             0 => BatteryPowerLineStatus.Offline,
@@ -230,15 +225,13 @@ public sealed class BatteryInfoProvider
             _ => BatteryPowerLineStatus.Unknown
         };
 
-        // Battery percentage
         if (ps.BatteryLifePercent is >= 0 and <= 100)
         {
             info.BatteryLifePercent = ps.BatteryLifePercent / 100f;
         }
 
-        // Charge status from BatteryFlag.
-        // 255 = Unknown — must check before individual bits since 255 has all bits set.
-        // 0   = No flags — derive from percentage (common when plugged in, not actively charging).
+        // Windows: 255 means unknown and has every flag bit set, so test it before the single flags. 0 is
+        // common when plugged in but not charging.
         if (ps.BatteryFlag == 255)
         {
             info.BatteryChargeStatus = DeriveChargeStatusFromPercent(info.BatteryLifePercent);
@@ -264,7 +257,6 @@ public sealed class BatteryInfoProvider
             info.BatteryChargeStatus = DeriveChargeStatusFromPercent(info.BatteryLifePercent);
         }
 
-        // Time remaining (seconds), only valid when discharging
         if (ps.BatteryLifeTime >= 0)
         {
             info.BatteryLifeRemaining = ps.BatteryLifeTime;
@@ -294,9 +286,7 @@ public sealed class BatteryInfoProvider
             BatteryLifeRemaining = -1
         };
 
-        // Parse "pmset -g batt" output:
-        // Now drawing from 'AC Power'
-        //  -InternalBattery-0 (id=...)	72%; charging; 1:23 remaining present: true
+        // macOS: pmset prints "-InternalBattery-0 (id=...)	72%; charging; 1:23 remaining present: true".
         var output = ProcessRunner.Run("pmset", "-g", "batt");
         if (string.IsNullOrWhiteSpace(output))
             return info;
@@ -310,7 +300,6 @@ public sealed class BatteryInfoProvider
             ParseBatteryLine(batteryLine, info);
         else if (!output.Contains("InternalBattery", StringComparison.OrdinalIgnoreCase))
         {
-            // No battery line found — desktop Mac
             info.BatteryChargeStatus = BatteryChargeStatus.NoSystemBattery;
             info.PowerLineStatus = BatteryPowerLineStatus.Online;
         }

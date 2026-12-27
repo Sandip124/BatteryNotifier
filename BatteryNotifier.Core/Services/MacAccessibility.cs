@@ -3,25 +3,18 @@ using System.Runtime.Versioning;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// In-process macOS Accessibility queries for Focus and fullscreen state. All of them need the
-/// Accessibility permission; without it they report "unknown" or false.
-/// </summary>
 [SupportedOSPlatform("macos")]
 internal static class MacAccessibility
 {
-    // The process that draws the system menu bar items: MenuBarAgent on macOS 27, ControlCenter before.
+    // macOS: MenuBarAgent draws the menu bar items since macOS 27, ControlCenter before.
     private static readonly string[] MenuBarOwners = ["com.apple.MenuBarAgent", "com.apple.controlcenter"];
 
-    // MenuBarAgent wraps each item in a group, so items sit one level below the menu bar.
+    // macOS: MenuBarAgent wraps each item in a group, one level deeper.
     private const int MenuBarItemDepth = 2;
 
     private const float MessagingTimeoutSeconds = 0.5f;
 
-    /// <summary>
-    /// True when the menu bar shows the Focus item, which macOS adds while a Focus is on.
-    /// Null when no menu bar could be read.
-    /// </summary>
+    // macOS: the menu bar shows a Focus item only while a Focus is on.
     internal static bool? IsFocusShownInMenuBar() => InAutoreleasePool<bool?>(() =>
     {
         bool? result = null;
@@ -41,7 +34,6 @@ internal static class MacAccessibility
         return result;
     });
 
-    /// <summary>True when the focused window is in native fullscreen or covers the main display.</summary>
     internal static bool IsFocusedWindowFullscreen()
     {
         var system = AXUIElementCreateSystemWide();
@@ -119,7 +111,6 @@ internal static class MacAccessibility
         return result;
     }
 
-    /// <summary>Returns an owned reference the caller releases, or 0.</summary>
     private static nint CopyAttribute(nint element, string attribute)
     {
         var name = CFStringCreateWithCString(0, attribute, Utf8);
@@ -164,7 +155,6 @@ internal static class MacAccessibility
     private const int AXValueCGPoint = 1;
     private const int AXValueCGSize = 2;
 
-    // Stands in for both CGPoint and CGSize, which are two doubles each.
     [StructLayout(LayoutKind.Sequential)]
     private struct CGPair { public double X, Y; }
 

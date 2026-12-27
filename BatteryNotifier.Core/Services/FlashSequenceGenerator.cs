@@ -7,24 +7,16 @@ using Serilog;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Builds a <see cref="FlashSequence"/> — a smoothed loudness envelope — from a sound file so the
-/// screen flash reflects the sound (louder → brighter). WAV is parsed directly and MP3 via NLayer,
-/// both pure-managed with no external tool needed. Rarer custom-import formats (m4a/wma/ogg/flac/
-/// aac) fall back to a system decoder (<c>afconvert</c> on macOS, <c>ffmpeg</c> elsewhere) and
-/// return <c>null</c> — default pulse — if none is installed.
-/// </summary>
 public static class FlashSequenceGenerator
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("FlashSequenceGenerator");
 
-    private const int WindowMs = 25;                                // RMS analysis window
-    private const int WindowsPerFrame = 2;                          // windows pooled per output frame
-    private const int FrameIntervalMs = WindowMs * WindowsPerFrame; // 50ms — shorter tween = tighter sync
-    private const int MaxFrames = 6000;                            // cap (~5 min) so long sounds keep a full-length envelope
+    private const int WindowMs = 25;
+    private const int WindowsPerFrame = 2;
+    private const int FrameIntervalMs = WindowMs * WindowsPerFrame;
+    private const int MaxFrames = 6000;
     private const int DecodeTimeoutMs = 15_000;
 
-    /// <summary>Generates the envelope for a sound settings value, or null if it can't be analyzed.</summary>
     public static FlashSequence? Generate(string? soundSettingsValue)
     {
         try
@@ -58,8 +50,6 @@ public static class FlashSequenceGenerator
             return null;
         }
     }
-
-    // ── Decode (non-WAV) ──────────────────────────────────────────
 
     private static string? DecodeToWav(string source)
     {
@@ -116,13 +106,10 @@ public static class FlashSequenceGenerator
         catch (UnauthorizedAccessException ex) { Logger.Debug(ex, "Could not delete temp decode file {Path}", path); }
     }
 
-    // ── Envelope: RMS windows → peak-pool to frames → smooth → normalize ──
-
     private static FlashSequence? BuildSequence(IEnumerable<float> samples, int sampleRate)
     {
         int window = Math.Max(1, sampleRate * WindowMs / 1000);
 
-        // 1) RMS energy per short window. Nothing past MaxFrames is decoded.
         var rms = new List<double>();
         foreach (var chunk in samples.Chunk(window).Take(MaxFrames * WindowsPerFrame))
         {
@@ -133,7 +120,6 @@ public static class FlashSequenceGenerator
         }
         if (rms.Count == 0) return null;
 
-        // 2) Peak-pool windows into output frames (keeps beats from being averaged away).
         var frames = new List<double>();
         for (int i = 0; i < rms.Count; i += WindowsPerFrame)
         {
@@ -143,7 +129,6 @@ public static class FlashSequenceGenerator
             frames.Add(peak);
         }
 
-        // 3) Smooth with a fast attack / slow release so it tracks onsets but doesn't flicker.
         const double attack = 0.6, release = 0.2;
         double smoothed = frames[0];
         for (int i = 0; i < frames.Count; i++)
@@ -153,9 +138,8 @@ public static class FlashSequenceGenerator
             frames[i] = smoothed;
         }
 
-        // 4) Normalize to 0..1, then a gentle gamma to lift quieter passages.
         double max = frames.Max();
-        if (max <= 1e-4) return null; // effectively silent
+        if (max <= 1e-4) return null;
         for (int i = 0; i < frames.Count; i++)
             frames[i] = Math.Pow(Math.Clamp(frames[i] / max, 0, 1), 0.7);
 

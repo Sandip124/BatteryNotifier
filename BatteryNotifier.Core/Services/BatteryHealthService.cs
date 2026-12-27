@@ -10,10 +10,6 @@ using Serilog;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Polls battery health metrics at 60s intervals.
-/// Windows: WMI root\WMI classes. macOS: ioreg -r -c AppleSmartBattery.
-/// </summary>
 public sealed class BatteryHealthService : IDisposable
 {
     private static readonly Lazy<BatteryHealthService> _instance = new(() => new BatteryHealthService());
@@ -36,9 +32,6 @@ public sealed class BatteryHealthService : IDisposable
         _ = RunPollingAsync(_cts.Token);
     }
 
-    /// <summary>
-    /// Call when the health dashboard becomes visible — switches to 30s active polling.
-    /// </summary>
     public void SetActivePolling(bool active)
     {
         _activePolling = active;
@@ -46,7 +39,6 @@ public sealed class BatteryHealthService : IDisposable
 
     private async Task RunPollingAsync(CancellationToken ct)
     {
-        // Delay initial fetch so it doesn't block app startup
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
@@ -55,7 +47,6 @@ public sealed class BatteryHealthService : IDisposable
         catch (OperationCanceledException) { return; }
         catch (Exception ex) { Logger.Warning(ex, "Initial health check failed"); }
 
-        // Adaptive polling loop
         while (!ct.IsCancellationRequested)
         {
             try
@@ -454,7 +445,7 @@ public sealed class BatteryHealthService : IDisposable
         }
     }
 
-    /// <summary>WMI fallback for machines where IOCTL fails.</summary>
+    // Windows: some battery drivers reject the IOCTL.
     private static void FetchViaWmi(BatteryHealthInfo info)
     {
         using var searcher = new System.Management.ManagementObjectSearcher("root\\WMI",
@@ -525,7 +516,6 @@ public sealed class BatteryHealthService : IDisposable
         return info;
     }
 
-    /// <summary>power_now is already in watts; otherwise derive it from current_now × voltage_now.</summary>
     private static double? ReadLinuxPowerRateWatts(string batDir, long? voltageNow)
     {
         var powerNow = ReadSysfsLong(batDir, "power_now");

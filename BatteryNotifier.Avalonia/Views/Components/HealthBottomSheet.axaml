@@ -15,11 +15,9 @@
             </Transitions>
         </Grid.Transitions>
 
-        <!-- Dim backdrop -->
         <Border Background="#80000000"
                 PointerPressed="Backdrop_PointerPressed" />
 
-        <!-- Sheet panel — 75% of 510px window height -->
         <Border x:Name="SheetPanel"
                 VerticalAlignment="Bottom"
                 MaxHeight="383"
@@ -34,9 +32,7 @@
             </Border.Transitions>
 
             <DockPanel>
-                <!-- Fixed header -->
                 <StackPanel DockPanel.Dock="Top" Margin="16,8,16,0" Spacing="10">
-                    <!-- Handle bar -->
                     <Border HorizontalAlignment="Center"
                             Width="40" Height="4"
                             CornerRadius="2"
@@ -44,7 +40,6 @@
                             Opacity="0.4"
                             Margin="0,4,0,4" />
 
-                    <!-- Header + refresh -->
                     <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
                         <TextBlock Grid.Column="0" FontSize="16" FontWeight="SemiBold">Battery Details</TextBlock>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -60,11 +55,9 @@
                     </Grid>
                 </StackPanel>
 
-                <!-- Scrollable cards -->
                 <ScrollViewer>
                 <StackPanel Margin="16,0,16,16" Spacing="10">
 
-                    <!-- Charge History (24h sparkline) -->
                     <Border CornerRadius="10" Padding="10,8"
                             Background="{DynamicResource AppCardBackground}"
                             IsVisible="{Binding HealthDashboard.HasChargeHistory}">
@@ -83,7 +76,6 @@
                         </Grid>
                     </Border>
 
-                    <!-- Battery Health — 2x2 stat grid -->
                     <Border CornerRadius="10" Padding="14,12"
                             Background="{DynamicResource AppCardBackground}">
                         <Grid>
@@ -115,9 +107,7 @@
                         </Grid>
                     </Border>
 
-                    <!-- Temperature + Power — combined row -->
                     <Grid ColumnDefinitions="*,8,*">
-                        <!-- Temperature -->
                         <Border Grid.Column="0" CornerRadius="10" Padding="12,10"
                                 Background="{DynamicResource AppCardBackground}">
                             <Grid>
@@ -141,7 +131,6 @@
                             </Grid>
                         </Border>
 
-                        <!-- Power -->
                         <Border Grid.Column="2" CornerRadius="10" Padding="12,10"
                                 Background="{DynamicResource AppCardBackground}">
                             <Grid>

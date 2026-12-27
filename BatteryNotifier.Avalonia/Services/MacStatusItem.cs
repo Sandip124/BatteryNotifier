@@ -7,7 +7,6 @@ using Serilog;
 
 namespace BatteryNotifier.Avalonia.Services;
 
-/// <summary>One entry in the native status-item context menu (optionally a submenu).</summary>
 internal readonly record struct MacMenuItem(string Title, int Tag, bool IsSeparator, IReadOnlyList<MacMenuItem>? Submenu)
 {
     public static MacMenuItem Separator { get; } = new(string.Empty, -1, true, null);
@@ -15,22 +14,11 @@ internal readonly record struct MacMenuItem(string Title, int Tag, bool IsSepara
     public static MacMenuItem Sub(string title, IReadOnlyList<MacMenuItem> children) => new(title, -1, false, children);
 }
 
-/// <summary>
-/// Native macOS menu-bar status item (NSStatusItem) built via Objective-C interop.
-///
-/// Avalonia's cross-platform <c>TrayIcon</c> is menu-first on macOS: it shows a menu on click and
-/// never fires a click event, so the JetBrains-Toolbox interaction is impossible through it. This
-/// wires the status-bar button's target/action directly, so a single <b>left-click toggles the
-/// window</b> and a <b>right-click (or control-click) shows a native context menu</b>.
-///
-/// Best-effort: <see cref="Install"/> returns false on any failure so the caller can fall back to
-/// Avalonia's tray icon.
-/// </summary>
+// Avalonia: on macOS, TrayIcon opens its menu on every click and never raises Clicked, so use NSStatusItem.
 internal static class MacStatusItem
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("MacStatusItem");
 
-    // AppKit constants (from NSStatusItem / NSEvent headers).
     private const double NSVariableStatusItemLength = -1.0;
     private const long NSEventTypeLeftMouseUp = 2;
     private const long NSEventTypeRightMouseUp = 4;
@@ -46,7 +34,7 @@ internal static class MacStatusItem
     private static Func<IReadOnlyList<MacMenuItem>>? _menuProvider;
     private static Action<int>? _onMenuItem;
 
-    // Keep the delegates that back the Objective-C IMPs alive for the process lifetime.
+    // .NET: a delegate that only native code holds can be collected, so keep it referenced.
     private static readonly ClickHandler ClickImpl = OnStatusItemClicked;
     private static readonly ClickHandler MenuImpl = OnMenuItemClicked;
 
@@ -124,7 +112,6 @@ internal static class MacStatusItem
     {
         if (png.Length == 0) return;
 
-        // Size to the menu-bar thickness (with a small inset) when we got a sane value.
         var size = thickness is >= 16 and <= 48 ? thickness - 3 : 18;
 
         var handle = GCHandle.Alloc(png, GCHandleType.Pinned);
@@ -138,7 +125,7 @@ internal static class MacStatusItem
             if (image == IntPtr.Zero) return;
 
             MsgSend(image, Sel("setSize:"), new CGSize { Width = size, Height = size });
-            // Template image → AppKit renders it monochrome and adapts it to the light/dark menu bar.
+            // macOS: a template image follows the light or dark menu bar.
             MsgSend(image, Sel("setTemplate:"), true);
             MsgSend(_button, Sel("setImage:"), image);
         }
@@ -148,10 +135,6 @@ internal static class MacStatusItem
         }
     }
 
-    /// <summary>
-    /// Registers (once) a tiny NSObject subclass whose two selectors forward to our managed
-    /// handlers, then returns a retained instance to use as the button/menu target.
-    /// </summary>
     private static IntPtr CreateTarget()
     {
         var cls = Cls("BNStatusItemTarget");
@@ -160,7 +143,7 @@ internal static class MacStatusItem
             cls = objc_allocateClassPair(Cls("NSObject"), "BNStatusItemTarget", UIntPtr.Zero);
             if (cls == IntPtr.Zero) return IntPtr.Zero;
 
-            // "v@:@" = void return; args are self (id), _cmd (SEL), sender (id).
+            // macOS: "v@:@" means a void method that takes self, _cmd and sender.
             class_addMethod(cls, Sel("statusItemClicked:"), Marshal.GetFunctionPointerForDelegate(ClickImpl), "v@:@");
             class_addMethod(cls, Sel("menuItemClicked:"), Marshal.GetFunctionPointerForDelegate(MenuImpl), "v@:@");
             objc_registerClassPair(cls);
@@ -170,8 +153,6 @@ internal static class MacStatusItem
         if (target != IntPtr.Zero) CFRetain(target);
         return target;
     }
-
-    // ── Native → managed callbacks (invoked by AppKit on the main thread) ──
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void ClickHandler(IntPtr self, IntPtr cmd, IntPtr sender);
@@ -222,7 +203,7 @@ internal static class MacStatusItem
         var menu = BuildMenu(items);
         if (menu == IntPtr.Zero) return;
 
-        // +[NSMenu popUpContextMenu:withEvent:forView:] — shows the menu without hijacking left-click.
+        // macOS: setting statusItem.menu would take over the left click, so pop the menu up instead.
         MsgSend(Cls("NSMenu"), Sel("popUpContextMenu:withEvent:forView:"), menu, evt, _button);
     }
 
@@ -231,7 +212,7 @@ internal static class MacStatusItem
         var menu = MsgSend(MsgSend(Cls("NSMenu"), Sel("alloc")), Sel("init"));
         if (menu == IntPtr.Zero) return IntPtr.Zero;
 
-        MsgSend(menu, Sel("setAutoenablesItems:"), false); // keep our explicit targets enabled
+        MsgSend(menu, Sel("setAutoenablesItems:"), false);
 
         foreach (var entry in items)
         {
@@ -245,7 +226,6 @@ internal static class MacStatusItem
             var empty = CFString(string.Empty);
             try
             {
-                // A submenu parent has no action (nil selector) — clicking it just expands it.
                 var action = entry.Submenu != null ? IntPtr.Zero : Sel("menuItemClicked:");
                 var mi = MsgSend(MsgSend(Cls("NSMenuItem"), Sel("alloc")),
                     Sel("initWithTitle:action:keyEquivalent:"), title, action, empty);
@@ -273,9 +253,7 @@ internal static class MacStatusItem
         return menu;
     }
 
-    // ── Objective-C / CoreFoundation interop ──
-    // objc_msgSend has one overload per argument signature (all bind to the same native symbol);
-    // a void-returning ObjC method is called through an IntPtr-returning overload and the result ignored.
+    // macOS: objc_msgSend must be declared once for each signature it is called with.
 
     [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_getClass")]
     private static extern IntPtr Cls(string name);
@@ -320,7 +298,6 @@ internal static class MacStatusItem
     [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
     private static extern nint MsgSendNInt(IntPtr receiver, IntPtr sel);
 
-    // CGFloat return (arm64 uses objc_msgSend for float/double returns).
     [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
     private static extern double MsgSendDouble(IntPtr receiver, IntPtr sel);
 

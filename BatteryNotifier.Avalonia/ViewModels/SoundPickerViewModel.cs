@@ -49,7 +49,6 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
 
     public bool CanSelect => SelectedItem != null;
 
-    /// <summary>Plain "Select" until a sound is clicked, then "Select '&lt;name&gt;'" (truncated).</summary>
     public string SelectButtonText => SelectedItem is { } item
         ? $"Select '{TruncateName(item.DisplayName)}'"
         : "Select";
@@ -131,7 +130,6 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
         });
     }
 
-    /// <summary>Flags the item matching the saved value as current (for the "Selected" badge).</summary>
     private void MarkCurrent()
     {
         foreach (var item in _allGroups.SelectMany(g => g.Items))
@@ -157,9 +155,6 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
         FilteredGroups = filtered;
     }
 
-    /// <summary>
-    /// Toggles preview playback for the item on demand (from its play/pause button)
-    /// </summary>
     public void TogglePreview(SoundPickerItem item)
     {
         if (item.IsPlaying)
@@ -216,7 +211,7 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
         }
 
         try { _soundManager.StopSound(); }
-        catch { /* best effort */ }
+        catch { }
     }
 
     private static List<SoundPickerGroup> BuildGroups()
@@ -244,7 +239,6 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
             ]),
         };
 
-        // Add bundled "Editor's Choice" sounds grouped by category
         var catalog = BundledSounds.GetCatalog();
         var bundledByCategory = catalog
             .GroupBy(s => s.Category)
@@ -254,7 +248,6 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
             .ToList();
         groups.AddRange(bundledByCategory);
 
-        // Add custom library sounds if any exist
         var customFiles = CustomSoundsLibrary.ListAll();
         if (customFiles.Count > 0)
         {
@@ -293,21 +286,18 @@ public sealed class SoundPickerItem : ReactiveObject
 
     public string DisplayName => Name;
 
-    /// <summary>True while this item's preview is playing (toggles the play/pause icon).</summary>
     public bool IsPlaying
     {
         get;
         set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
-    /// <summary>Tentative highlight for the row the user clicked (what the Select button will apply).</summary>
     public bool IsSelected
     {
         get;
         set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
-    /// <summary>True for the currently-saved sound — drives the persistent "Selected" badge.</summary>
     public bool IsCurrent
     {
         get;

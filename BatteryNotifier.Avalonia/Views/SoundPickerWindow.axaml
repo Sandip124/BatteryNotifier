@@ -22,7 +22,6 @@
             Background="{DynamicResource AppCardBackground}">
     <Grid RowDefinitions="Auto,Auto,*,Auto">
 
-        <!-- Header -->
         <Border Grid.Row="0" Padding="16,14,16,10"
                 Background="{DynamicResource AppHeaderBackground}">
             <Grid ColumnDefinitions="*,Auto">
@@ -41,7 +40,6 @@
             </Grid>
         </Border>
 
-        <!-- Search bar -->
         <Border Grid.Row="1" Padding="12,6,12,4">
             <TextBox x:Name="SearchBox"
                      Text="{Binding SearchText, Mode=TwoWay}"
@@ -51,7 +49,6 @@
                      CornerRadius="8" />
         </Border>
 
-        <!-- Sound list -->
         <StackPanel Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center"
                     Spacing="8" IsVisible="{Binding HasNoResults}">
             <TextBlock Text="Sound not found." FontSize="13" FontWeight="SemiBold"
@@ -66,13 +63,11 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:SoundPickerGroup">
                         <StackPanel Margin="0,6,0,2">
-                            <!-- Group header -->
                             <TextBlock Text="{Binding Title}"
                                        FontSize="11" FontWeight="SemiBold"
                                        Foreground="{DynamicResource AppSubtleText}"
                                        Margin="4,0,0,4" />
 
-                            <!-- Sound items -->
                             <ItemsControl ItemsSource="{Binding Items}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:SoundPickerItem">
@@ -92,7 +87,6 @@
                                                 </Style>
                                             </Button.Styles>
                                             <Panel>
-                                                <!-- Selected-row highlight (data-bound) -->
                                                 <Border Background="{DynamicResource AppHoverBackground}"
                                                         CornerRadius="8"
                                                         IsVisible="{Binding IsSelected}" />
@@ -116,7 +110,6 @@
                                                                TextTrimming="CharacterEllipsis"
                                                                ToolTip.Tip="{Binding DisplayName}" />
 
-                                                    <!-- Persistent "Selected" badge — marks the saved sound, not a tentative click. -->
                                                     <Border Grid.Column="2"
                                                             IsVisible="{Binding IsCurrent}"
                                                             Background="{DynamicResource AppAccentBackground}"
@@ -127,7 +120,6 @@
                                                                    Foreground="White" />
                                                     </Border>
 
-                                                    <!-- Play / pause preview (audition on demand; doesn't select) -->
                                                     <Button Grid.Column="3"
                                                             x:Name="PreviewButton"
                                                             Background="Transparent"
@@ -173,7 +165,6 @@
             </ItemsControl>
         </ScrollViewer>
 
-        <!-- Footer -->
         <Border Grid.Row="3"
                 Padding="12,10,12,12"
                 BorderThickness="0,1,0,0"
@@ -202,7 +193,7 @@
                         BorderThickness="0"
                         Cursor="Hand">
                     <Button.Styles>
-                        <!-- Keep it accent-colored on hover/press (darker shades) instead of Fluent's gray -->
+                        <!-- Avalonia: the Fluent theme turns the button gray on hover without these. -->
                         <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
                             <Setter Property="Background" Value="{DynamicResource SystemAccentColorDark1}" />
                             <Setter Property="Foreground" Value="White" />

@@ -11,30 +11,20 @@ using Serilog;
 
 namespace BatteryNotifier.Core.Diagnostics;
 
-/// <summary>
-/// Collects a structured snapshot of the host + app state for bug reports.
-/// Written to <c>{AppData}/BatteryNotifier/Logs/diagnostics.json</c> at startup — a single,
-/// parseable file a user can send us to reason about platform-specific issues.
-/// </summary>
 public static class SystemDiagnostics
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("SystemDiagnostics");
 
-    // External commands each feature depends on — presence explains failures per OS.
     private static readonly string[] MacTools = ["pmset", "ioreg", "afplay", "launchctl"];
     private static readonly string[] LinuxTools =
     [
-        "paplay", "pw-play", "aplay", "mpv", "ffplay",  // audio backends
-        "notify-send",                                     // native toasts
-        "gsettings", "dbus-send", "dbus-monitor",          // DND detection
-        "wmctrl", "xprop", "xdotool",                      // fullscreen detection
-        "upower", "launchctl"                              // battery / misc
+        "paplay", "pw-play", "aplay", "mpv", "ffplay",
+        "notify-send",
+        "gsettings", "dbus-send", "dbus-monitor",
+        "wmctrl", "xprop", "xdotool",
+        "upower", "launchctl"
     ];
 
-    /// <summary>
-    /// Builds the report. <paramref name="displays"/> is supplied by the UI layer (Core has no
-    /// access to the screen list); pass null for a UI-free/early snapshot.
-    /// </summary>
     public static DiagnosticsReport Collect(
         IReadOnlyList<DisplayInfo>? displays = null, bool includeLiveState = false)
     {
@@ -78,15 +68,9 @@ public static class SystemDiagnostics
                 OperatingSystem.IsLinux() ? AvailableTools(LinuxTools).Where(IsAudioPlayer).ToArray() : []),
             Settings: CollectSettings(),
             Displays: displays,
-            // Live, momentary state — only for on-demand reports (heavier checks; user is reproducing).
             State: includeLiveState ? CollectLiveState() : null);
     }
 
-    /// <summary>
-    /// Writes the report to the Logs directory and returns its path (overwrites the single file).
-    /// Pass <paramref name="includeLiveState"/> for an on-demand report that captures current
-    /// DND/fullscreen at click time.
-    /// </summary>
     public static string WriteReport(IReadOnlyList<DisplayInfo>? displays = null, bool includeLiveState = false)
     {
         var dir = Path.Combine(Constants.AppDataDirectory, "Logs");
@@ -161,7 +145,7 @@ public static class SystemDiagnostics
                 s.ScreenFlashEnabled,
                 s.AlertVolume,
                 s.LaunchAtStartup,
-                StartupManager.IsStartupEnabled(), // actual OS registration — may differ from the setting
+                StartupManager.IsStartupEnabled(),
                 s.AcAlerts,
                 s.Alerts.Count);
         }
@@ -172,9 +156,6 @@ public static class SystemDiagnostics
         }
     }
 
-    // ── Helpers ──────────────────────────────────────────────────
-
-    /// <summary>Maps each candidate command to whether it's found on PATH.</summary>
     private static Dictionary<string, bool> ToolAvailability(string[] commands) =>
         commands.ToDictionary(c => c, IsOnPath);
 
@@ -196,7 +177,7 @@ public static class SystemDiagnostics
                 if (!string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, command)))
                     return true;
             }
-            catch { /* unreadable PATH entry — skip */ }
+            catch { }
         }
         return false;
     }
@@ -248,7 +229,6 @@ public sealed record OsInfo(
 
 public sealed record WindowsInfo(string OsVersion, bool Is64BitOs);
 
-// ClamshellClosed: lid closed while running (driving an external display on power) 
 public sealed record MacInfo(
     bool ClamshellClosed, bool AccessibilityPermission,
     Dictionary<string, bool> Tools);
@@ -271,7 +251,6 @@ public sealed record SettingsSnapshot(
     string Theme, string NotificationPosition, bool ScreenFlashEnabled,
     int AlertVolume, bool LaunchAtStartup, bool StartupRegistered, bool AcAlerts, int AlertCount);
 
-// Momentary state captured only for on-demand reports.
 public sealed record RuntimeState(bool DndActive, bool FullscreenActive);
 
 [JsonSerializable(typeof(DiagnosticsReport))]

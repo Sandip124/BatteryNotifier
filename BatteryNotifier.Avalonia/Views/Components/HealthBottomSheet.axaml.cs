@@ -46,12 +46,11 @@ public partial class HealthBottomSheet : UserControl
 
         BatteryHealthService.Instance.SetActivePolling(true);
 
-        // Reset to off-screen, make visible
         RootGrid.Opacity = 0;
         SheetPanel.RenderTransform = OffScreen;
         IsVisible = true;
 
-        // Animate in on next frame so transitions apply
+        // Avalonia: transitions run only for changes made after the first frame.
         DispatcherTimer.RunOnce(() =>
         {
             RootGrid.Opacity = 1;
@@ -66,11 +65,9 @@ public partial class HealthBottomSheet : UserControl
 
         BatteryHealthService.Instance.SetActivePolling(false);
 
-        // Animate out
         RootGrid.Opacity = 0;
         SheetPanel.RenderTransform = OffScreen;
 
-        // Hide after animation completes
         DispatcherTimer.RunOnce(() =>
         {
             IsVisible = false;

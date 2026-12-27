@@ -9,22 +9,15 @@ using BatteryNotifier.Core.Models;
 
 namespace BatteryNotifier.Avalonia.Views;
 
-/// <summary>
-/// Click-through window that glows along the screen edges. One timer drives it: each frame computes
-/// the glow from the time since the flash began, so it stays in step with the sound.
-/// </summary>
 public partial class ScreenFlashOverlay : Window
 {
-    // The envelope has 20 samples a second and the glow is a soft gradient, so 30 frames are enough.
     private static readonly TimeSpan FrameInterval = TimeSpan.FromMilliseconds(33);
     private const int StopFadeOutMs = 250;
 
     private const double PeakOpacity = 0.4;
-    // Intensity also drives the glow's band height: quiet → thin, loud → tall.
     private const double MinGlowThickness = 12;
     private const double MaxGlowThickness = 95;
     private const double DefaultGlowThickness = 60;
-    // Approximate gap between sound-loop iterations (the player starts again each time).
     private const int LoopGapMs = 940;
 
     private const int PulseFadeInMs = 400;
@@ -32,24 +25,23 @@ public partial class ScreenFlashOverlay : Window
     private const int PulseFadeOutMs = 600;
     private const int PulseMs = PulseFadeInMs + PulseHoldMs + PulseFadeOutMs + 250;
 
-    // CGWindowLevel constants (from CGWindowLevel.h)
-    private const int NsWindowLevelScreenSaver = 1000;      // kCGScreenSaverWindowLevel
-    internal const int NsWindowLevelAboveScreenSaver = 1001;  // screenSaver + 1 (for NotificationCard)
+    private const int NsWindowLevelScreenSaver = 1000;
+    internal const int NsWindowLevelAboveScreenSaver = 1001;
 
     private readonly DispatcherTimer _frames;
     private readonly Stopwatch _clock = new();
     private FlashSequence? _sequence;
     private int _durationMs;
-    private double? _fadeFrom; // opacity when the closing fade began, null while the flash plays
+    private double? _fadeFrom;
 
     public ScreenFlashOverlay()
     {
         InitializeComponent();
         _frames = new DispatcherTimer(FrameInterval, DispatcherPriority.Render, (_, _) => DrawFrame());
-        _frames.Stop(); // this constructor starts the timer
+        // Avalonia: this constructor starts the timer.
+        _frames.Stop();
     }
 
-    /// <summary>Glows along the sound's envelope, or pulses steadily when there is none.</summary>
     public void Flash(Color color, int durationMs, FlashSequence? sequence)
     {
         GlowControl.GlowColor = color;
@@ -60,7 +52,6 @@ public partial class ScreenFlashOverlay : Window
         _frames.Start();
     }
 
-    /// <summary>Fades out and hides; the window stays alive for the next flash.</summary>
     public void StopFlash()
     {
         if (!_frames.IsEnabled || _fadeFrom != null) return;
@@ -130,8 +121,6 @@ public partial class ScreenFlashOverlay : Window
         }
     }
 
-    // ── macOS: overlay above menu bar, Dock, and fullscreen apps ──
-
     [DllImport("/usr/lib/libobjc.dylib")]
     private static extern IntPtr objc_getClass(string className);
 
@@ -150,7 +139,7 @@ public partial class ScreenFlashOverlay : Window
     [StructLayout(LayoutKind.Sequential)]
     private struct NSRect { public double X, Y, Width, Height; }
 
-    // ARM64 returns structs in registers; x86_64 uses objc_msgSend_stret
+    // macOS: arm64 returns structs in registers, x86_64 needs objc_msgSend_stret.
     [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
     private static extern NSRect objc_msgSend_NSRect(IntPtr receiver, IntPtr selector);
 
@@ -165,23 +154,18 @@ public partial class ScreenFlashOverlay : Window
         var nsWindow = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         if (nsWindow == IntPtr.Zero) return;
 
-        // Window level 1000 — above Dock (20), menu bar (24), popups (101)
         objc_msgSend_IntPtr(nsWindow, sel_registerName("setLevel:"),
             NsWindowLevelScreenSaver);
 
-        // Click-through
         objc_msgSend_Bool(nsWindow, sel_registerName("setIgnoresMouseEvents:"), true);
 
-        // canJoinAllSpaces | stationary | ignoresCycle | fullScreenAuxiliary
         const long collectionBehavior = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
         objc_msgSend_IntPtr(nsWindow, sel_registerName("setCollectionBehavior:"),
-            unchecked((IntPtr)collectionBehavior)); // small bitmask — cannot overflow
+            unchecked((IntPtr)collectionBehavior));
 
-        // Exclude from screen capture (sharingType = .none = 0)
         objc_msgSend_IntPtr(nsWindow, sel_registerName("setSharingType:"), IntPtr.Zero);
 
-        // Expand frame to full screen (including menu bar + Dock area).
-        // macOS constrainFrameRect otherwise clips to visibleFrame.
+        // macOS: windows are kept clear of the menu bar and Dock unless the frame is set directly.
         SetFrameToFullScreen(nsWindow);
     }
 
@@ -204,8 +188,6 @@ public partial class ScreenFlashOverlay : Window
         return rect;
     }
 
-    // ── Windows: click-through via extended window style ──
-
     [DllImport("user32.dll", SetLastError = true)]
     private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
@@ -227,11 +209,8 @@ public partial class ScreenFlashOverlay : Window
         int style = GetWindowLong(handle, GWL_EXSTYLE);
         SetWindowLong(handle, GWL_EXSTYLE, style | WS_EX_LAYERED | WS_EX_TRANSPARENT);
 
-        // Exclude from screen capture (WDA_EXCLUDEFROMCAPTURE = 0x11)
         SetWindowDisplayAffinity(handle, 0x11);
     }
-
-    // ── Linux: click-through via X11 XShape extension ──
 
     [DllImport("libX11.so.6")]
     private static extern IntPtr XOpenDisplay(IntPtr display);
@@ -244,8 +223,8 @@ public partial class ScreenFlashOverlay : Window
         IntPtr display, IntPtr window, int destKind, int xOff, int yOff,
         IntPtr rectangles, int nRects, int op, int ordering);
 
-    private const int ShapeInput = 2;   // ShapeInput — input region (click-through)
-    private const int ShapeSet = 0;     // ShapeSet — replace region
+    private const int ShapeInput = 2;
+    private const int ShapeSet = 0;
 
     private void ConfigureLinuxOverlay()
     {
@@ -269,7 +248,7 @@ public partial class ScreenFlashOverlay : Window
 
         try
         {
-            // Set an empty input shape — all mouse events pass through
+            // Linux: an empty input shape lets clicks pass through.
             XShapeCombineRectangles(display, xWindow, ShapeInput,
                 0, 0, IntPtr.Zero, 0, ShapeSet, 0);
             log.Information("Linux overlay: XShape click-through applied at {Width}x{Height} pos {Pos} (Wayland={Wayland})",

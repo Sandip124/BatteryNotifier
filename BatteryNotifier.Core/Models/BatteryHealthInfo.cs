@@ -10,11 +10,6 @@ public sealed class BatteryHealthInfo
     public int? TimeRemainingSeconds { get; set; }
     public double? PowerRateWatts { get; set; }
 
-    /// <summary>
-    /// When true, the battery cannot sustain the device unplugged.
-    /// Overrides HealthStatus to Poor regardless of capacity ratio.
-    /// Set by runtime observation (e.g., 0s remaining, instant shutdown on unplug).
-    /// </summary>
     public bool CannotSustainLoad { get; set; }
 
     public MetricStatus HealthStatus

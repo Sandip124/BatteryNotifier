@@ -58,7 +58,7 @@ public sealed class AppSettingsTests : IDisposable
 
     [Theory]
     [InlineData(0x01)]
-    [InlineData((byte)'{')] // the first byte is random, so one encrypted file in 256 looks like JSON
+    [InlineData((byte)'{')]
     public void Load_EncryptedFileOfOlderVersion_KeepsSettings(byte firstByte)
     {
         WriteEncrypted("""{"SettingsVersion":2,"AlertVolume":35,"Alerts":[{"Id":"a","Label":"Mine","LowerBound":40,"UpperBound":60}]}""", firstByte);
@@ -81,7 +81,7 @@ public sealed class AppSettingsTests : IDisposable
             """);
 
         AppSettings.Load();
-        var settings = AppSettings.Load(); // the second load reads the migrated file
+        var settings = AppSettings.Load();
 
         Assert.Equal(2, settings.SettingsVersion);
         Assert.Equal((85, false), (settings.Alerts[0].LowerBound, settings.Alerts[0].IsEnabled));
@@ -113,7 +113,6 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal("builtin:Zen", Assert.Single(settings.Alerts).Sound);
     }
 
-    /// <summary>Writes the format of 4.2.1 on macOS and Linux: nonce, tag, ciphertext.</summary>
     private static void WriteEncrypted(string json, byte firstByte)
     {
         var key = RandomNumberGenerator.GetBytes(32);

@@ -3,7 +3,6 @@ using BatteryNotifier.Core.Utils;
 
 namespace BatteryNotifier.Avalonia;
 
-/// <summary>Playful status/greeting/DND copy for the main window, picked with rotating variety.</summary>
 internal static class BatteryPhrases
 {
     private static readonly string[] ChargingPhrases =
@@ -84,11 +83,9 @@ internal static class BatteryPhrases
         "Notifications silenced by Do Not Disturb.",
     ];
 
-    /// <summary>Placeholder phrase shown while a time estimate isn't available.</summary>
     public static string BatteryPhrase(bool isCharging) =>
         Variety.Pick(isCharging ? ChargingPhrases : DischargingPhrases);
 
-    /// <summary>Greeting shown briefly when the window opens.</summary>
     public static string StatusMessage(BatteryState state, bool isCharging)
     {
         if (isCharging) return Variety.Pick(GreetingsCharging);

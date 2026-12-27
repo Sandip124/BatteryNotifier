@@ -10,20 +10,10 @@ using NLayer.NAudioSupport;
 
 namespace BatteryNotifier.Core.Managers
 {
-    /// <summary>
-    /// Cross-platform audio playback.
-    /// - macOS: afplay subprocess (ArgumentList for injection safety)
-    /// - Linux: paplay / pw-play / aplay / mpv / ffplay subprocess
-    /// - Windows: NAudio (WaveOutEvent + AudioFileReader)
-    /// </summary>
     public class SoundManager : IDisposable
     {
         private const int DefaultPlayDurationMs = 30000;
 
-        /// <summary>
-        /// True only if the WINDOWS symbol was defined at build time (NAudio path compiled in).
-        /// Surfaced in diagnostics so a Windows build missing sound support is obvious.
-        /// </summary>
 #if WINDOWS
         public const bool WindowsAudioCompiled = true;
 #else
@@ -42,10 +32,6 @@ namespace BatteryNotifier.Core.Managers
             _logger = BatteryNotifierAppLogger.ForContext<SoundManager>();
         }
 
-        /// <param name="onStarted">
-        /// Fired exactly once: the moment audio actually starts, or immediately if it never does
-        /// (muted, invalid file, error). Lets a caller sync UI to real playback start.
-        /// </param>
         public async Task PlaySoundAsync(string? source, bool loop = false,
             int durationMs = DefaultPlayDurationMs, int volumePercent = 100, Action? onStarted = null)
         {
@@ -84,7 +70,6 @@ namespace BatteryNotifier.Core.Managers
             }
             catch (OperationCanceledException)
             {
-                // Cancelled — expected
             }
             catch (Exception ex)
             {
@@ -100,9 +85,6 @@ namespace BatteryNotifier.Core.Managers
             }
         }
 
-        /// <summary>
-        /// Resolves a sound source (builtin:, bundled:, custom:, or absolute path) to a canonical file path.
-        /// </summary>
         private string? ResolveSoundPath(string? source)
         {
             var resolvedPath = BuiltInSounds.Resolve(source);
@@ -113,8 +95,7 @@ namespace BatteryNotifier.Core.Managers
                 return null;
             }
 
-            // Canonicalize path — on macOS /var is a symlink to /private/var,
-            // so GetTempPath() returns /var/... but GetFullPath() resolves to /private/var/...
+            // macOS: /var is a link to /private/var, so compare canonical paths.
             if (!FileSafety.TryCanonicalize(resolvedPath, out var canonical) || !File.Exists(canonical))
             {
                 _logger.Warning("Rejected invalid sound file path: {Path}", resolvedPath);
@@ -124,9 +105,6 @@ namespace BatteryNotifier.Core.Managers
             return canonical;
         }
 
-        /// <summary>
-        /// Validates a resolved sound file: rejects symlinks and oversized files.
-        /// </summary>
         private bool ValidateSoundFile(string path)
         {
             var fileInfo = new FileInfo(path);
@@ -169,8 +147,6 @@ namespace BatteryNotifier.Core.Managers
             }
         }
 
-        // ── Subprocess playback (macOS + Linux) ──────────────────────
-
         private void PlayWithSubprocess(string command, string[]? extraArgs, string source,
             bool loop, int durationMs, int volumePercent, CancellationToken token, Action onStarted)
         {
@@ -185,12 +161,11 @@ namespace BatteryNotifier.Core.Managers
                 firstAttempt = false;
 
                 if (!RunSubprocessOnce(command, extraArgs, source, volumePercent, deadline, token, startedSignal))
-                    return; // Process failed — don't retry
+                    return;
 
             } while (loop && !token.IsCancellationRequested && DateTime.UtcNow < deadline);
         }
 
-        /// <summary>Runs one playback subprocess. Returns true if it completed normally.</summary>
         private bool RunSubprocessOnce(string command, string[]? extraArgs, string source,
             int volumePercent, DateTime deadline, CancellationToken token, Action? onStarted)
         {
@@ -245,10 +220,6 @@ namespace BatteryNotifier.Core.Managers
             return true;
         }
 
-        /// <summary>
-        /// Adds the volume flag for the given playback command. No-op at full volume, or for
-        /// commands without volume support (aplay) — those play at full unless muted (0 = skipped).
-        /// </summary>
         private static void AddVolumeArgs(ProcessStartInfo psi, string command, int volumePercent)
         {
             if (volumePercent >= 100) return;
@@ -258,20 +229,22 @@ namespace BatteryNotifier.Core.Managers
 
             switch (command)
             {
-                case "afplay":  // macOS: -v <0.0–1.0+>
+                case "afplay":
                     psi.ArgumentList.Add("-v");
                     psi.ArgumentList.Add(linear.ToString("0.###", inv));
                     break;
-                case "paplay":  // PulseAudio: --volume in 0–65536 (65536 = 100%)
+                // Linux: paplay takes 0 to 65536.
+                case "paplay":
                     psi.ArgumentList.Add($"--volume={(int)Math.Round(linear * 65536)}");
                     break;
-                case "pw-play": // PipeWire: --volume as a linear factor (1.0 = unmodified)
+                // Linux: pw-play takes a factor where 1.0 is unchanged.
+                case "pw-play":
                     psi.ArgumentList.Add($"--volume={linear.ToString("0.###", inv)}");
                     break;
-                case "mpv":     // --volume in 0–100
+                case "mpv":
                     psi.ArgumentList.Add($"--volume={volumePercent.ToString(inv)}");
                     break;
-                case "ffplay":  // -volume in 0–100
+                case "ffplay":
                     psi.ArgumentList.Add("-volume");
                     psi.ArgumentList.Add(volumePercent.ToString(inv));
                     break;
@@ -279,7 +252,6 @@ namespace BatteryNotifier.Core.Managers
         }
 
 #if WINDOWS
-        // ── Windows: NAudio (WaveOutEvent + AudioFileReader) ──────────
 
         private WaveOutEvent? _naudioDevice;
         private WaveStream? _naudioReader;
@@ -317,13 +289,8 @@ namespace BatteryNotifier.Core.Managers
             }
         }
 
-        /// <summary>
-        /// MP3 goes through NAudio's <see cref="Mp3FileReaderBase"/> with an NLayer (pure-managed)
-        /// frame decompressor rather than <see cref="AudioFileReader"/>'s default MediaFoundationReader
-        /// for that extension, which throws TypeLoadException under this app's self-contained/
-        /// single-file publish (Media Foundation COM activation breaks there). Everything else
-        /// still goes through AudioFileReader.
-        /// </summary>
+        // NAudio: the default MP3 reader needs Media Foundation, which throws TypeLoadException in a
+        // self-contained publish.
         private static WaveStream CreateReaderStream(string source)
         {
             if (source.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase))
@@ -335,10 +302,6 @@ namespace BatteryNotifier.Core.Managers
             return new AudioFileReader(source);
         }
 
-        /// <summary>
-        /// WaveStream wrapper that loops back to the start when the source ends.
-        /// Standard NAudio pattern from Mark Heath (NAudio author).
-        /// </summary>
         private sealed class LoopStream : WaveStream
         {
             private readonly WaveStream _source;
@@ -360,8 +323,8 @@ namespace BatteryNotifier.Core.Managers
                     int read = _source.Read(buffer, offset + totalRead, count - totalRead);
                     if (read == 0)
                     {
-                        if (_source.Position == 0) break; // empty stream
-                        _source.Position = 0; // loop
+                        if (_source.Position == 0) break;
+                        _source.Position = 0;
                     }
                     totalRead += read;
                 }
@@ -369,7 +332,6 @@ namespace BatteryNotifier.Core.Managers
             }
         }
 #else
-        // ── Linux: subprocess playback ──────────────────────────
 
         private void PlayOnLinux(string source, bool loop, int durationMs, int volumePercent, CancellationToken token, Action onStarted)
         {
@@ -386,7 +348,6 @@ namespace BatteryNotifier.Core.Managers
             }
         }
 
-        // Cached available commands — detected once, reused for all playback
         private static (string? cmd, string[]? args)? _linuxWavPlayer;
         private static (string? cmd, string[]? args)? _linuxCompressedPlayer;
         private static bool _linuxAudioScanned;
@@ -430,8 +391,6 @@ namespace BatteryNotifier.Core.Managers
 
 #endif
 
-        // ── Stop / Dispose ──────────────────────────────────────────
-
         public void StopSound()
         {
             try
@@ -456,7 +415,7 @@ namespace BatteryNotifier.Core.Managers
                 if (!process.HasExited)
                     process.Kill();
             }
-            catch { /* best effort */ }
+            catch { }
         }
 
         public void Dispose()
@@ -478,15 +437,12 @@ namespace BatteryNotifier.Core.Managers
                 _cancellationTokenSource = null;
             }
 
-            // Dispose process handle if still held
-            try { _currentProcess?.Dispose(); } catch { /* best effort */ }
+            try { _currentProcess?.Dispose(); } catch { }
             _currentProcess = null;
 
 #if WINDOWS
-            // NAudio device and reader are normally disposed by PlayWithNAudio's using blocks,
-            // but if Dispose() is called while playback is active, they may still be held.
-            try { _naudioDevice?.Dispose(); } catch { /* best effort */ }
-            try { _naudioReader?.Dispose(); } catch { /* best effort */ }
+            try { _naudioDevice?.Dispose(); } catch { }
+            try { _naudioReader?.Dispose(); } catch { }
             _naudioDevice = null;
             _naudioReader = null;
 #endif

@@ -5,26 +5,17 @@ using Serilog;
 
 namespace BatteryNotifier.Avalonia.Services;
 
-/// <summary>
-/// Answers "does this application currently own the OS input focus?" — the primitive used
-/// to decide whether the flyout-style main window should auto-hide when it deactivates.
-///
-/// Returns <c>null</c> when focus can't be reliably determined (Linux/X11/Wayland), letting
-/// callers fall back to a best-effort window-active check.
-/// </summary>
+// Linux: input focus cannot be read reliably, so the answer is null there.
 internal static class AppFocusTracker
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("AppFocusTracker");
 
-    /// <summary>true = our app is frontmost, false = another app is, null = unknown.</summary>
     public static bool? IsApplicationFocused()
     {
         if (OperatingSystem.IsWindows()) return IsWindowsAppFocused();
         if (OperatingSystem.IsMacOS()) return IsMacAppActive();
-        return null; // Linux — caller falls back to a window-active check
+        return null;
     }
-
-    // ── Windows: is the foreground window owned by our process? ──
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
@@ -47,10 +38,6 @@ internal static class AppFocusTracker
             return null;
         }
     }
-
-    // ── macOS: NSApplication.sharedApplication.isActive ──
-    // Stays true while our own status-bar menu or child windows are open; goes false only
-    // when the user switches to another application.
 
     [DllImport("/usr/lib/libobjc.dylib")]
     private static extern IntPtr objc_getClass(string name);

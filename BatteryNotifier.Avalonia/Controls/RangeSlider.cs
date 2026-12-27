@@ -7,15 +7,8 @@ using Avalonia.Styling;
 
 namespace BatteryNotifier.Avalonia.Controls;
 
-/// <summary>
-/// Slider with tick dots and enlarged thumb hit areas (Material-inspired).
-/// Dual-handle range by default (battery alert ranges); set <see cref="IsRange"/> = false for a
-/// single-thumb slider driven by <see cref="Value"/> (e.g. alert volume).
-/// </summary>
 public class RangeSlider : Control
 {
-    // ── Styled properties ──────────────────────────────────────
-
     public static readonly StyledProperty<double> MinimumProperty =
         AvaloniaProperty.Register<RangeSlider, double>(nameof(Minimum), 0);
 
@@ -35,11 +28,9 @@ public class RangeSlider : Control
     public static readonly StyledProperty<double> MinimumGapProperty =
         AvaloniaProperty.Register<RangeSlider, double>(nameof(MinimumGap), 5);
 
-    /// <summary>When false, renders a single-thumb slider driven by <see cref="Value"/>.</summary>
     public static readonly StyledProperty<bool> IsRangeProperty =
         AvaloniaProperty.Register<RangeSlider, bool>(nameof(IsRange), true);
 
-    /// <summary>Single-thumb value (used when <see cref="IsRange"/> is false).</summary>
     public static readonly StyledProperty<double> ValueProperty =
         AvaloniaProperty.Register<RangeSlider, double>(nameof(Value), 0,
             defaultBindingMode: global::Avalonia.Data.BindingMode.TwoWay,
@@ -80,24 +71,20 @@ public class RangeSlider : Control
     public bool IsRange { get => GetValue(IsRangeProperty); set => SetValue(IsRangeProperty, value); }
     public double Value { get => GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
 
-    // ── Dimensions ──────────────────────────────────────────────
-
     private const double TrackHeight = 10;
     private const double TrackCornerRadius = 5;
     private const double ThumbWidth = 5;
     private const double ThumbHeight = 22;
     private const double ThumbCornerRadius = 2.5;
-    private const double ThumbPressShrink = 4; // height reduction while a thumb is held
+    private const double ThumbPressShrink = 4;
     private const double ThumbGap = 5;
-    private const double ThumbEdgeGap = ThumbWidth / 2 + ThumbGap; // clearance between a thumb and adjacent track
+    private const double ThumbEdgeGap = ThumbWidth / 2 + ThumbGap;
     private const double InsideCornerRadius = 2;
     private const double ControlHeight = 32;
     private const double EdgeInset = 4;
-    private const double ThumbHitRadius = 18; // virtual hit area radius around each thumb
+    private const double ThumbHitRadius = 18;
     private const double TickDotRadius = 1.8;
-    private const int TickInterval = 10; // dots every 10%
-
-    // ── Colors ──────────────────────────────────────────────────
+    private const int TickInterval = 10;
 
     private sealed record Palette(Color ActiveTrack, Color InactiveTrack, Color Thumb, Color TickDot, Color TickDotActive);
 
@@ -116,8 +103,6 @@ public class RangeSlider : Control
         Thumb: Color.Parse("#2870BD"),
         TickDot: Color.Parse("#BEBEBE"),
         TickDotActive: Color.Parse("#1A5A9E"));
-
-    // ── Lifecycle ───────────────────────────────────────────────
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -140,7 +125,6 @@ public class RangeSlider : Control
                      (ActualThemeVariant == ThemeVariant.Default && Application.Current?.ActualThemeVariant == ThemeVariant.Dark);
         var basePalette = isDark ? DarkPalette : LightPalette;
 
-        // Use the OS system accent color (follows live changes on all platforms)
         if (this.TryFindResource(isDark ? "SystemAccentColorLight1" : "SystemAccentColorDark1", ActualThemeVariant, out var colorRes) &&
             colorRes is Color accent)
         {
@@ -169,8 +153,6 @@ public class RangeSlider : Control
         return new Size(w, ControlHeight);
     }
 
-    // ── Input handling ──────────────────────────────────────────
-
     private enum DragTarget { None, Lower, Upper, Single }
     private DragTarget _dragTarget;
     private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
@@ -184,7 +166,7 @@ public class RangeSlider : Control
         {
             e.Pointer.Capture(this);
             UpdateFromPointer(pos.X);
-            InvalidateVisual(); // show the "held" thumb cue
+            InvalidateVisual();
             e.Handled = true;
         }
     }
@@ -211,7 +193,7 @@ public class RangeSlider : Control
         {
             _dragTarget = DragTarget.None;
             e.Pointer.Capture(null);
-            InvalidateVisual(); // restore full-height thumb
+            InvalidateVisual();
             e.Handled = true;
         }
     }
@@ -222,7 +204,6 @@ public class RangeSlider : Control
         Cursor = null;
     }
 
-    /// <summary>Nearest thumb within the hit radius of the pointer, else None (for the hover cursor).</summary>
     private DragTarget GetHoveredThumb(double x, double y)
     {
         GetThumbRange(out var left, out var right);
@@ -279,15 +260,12 @@ public class RangeSlider : Control
         var lowerX = Lerp((LowerValue - Minimum) / range, left, right);
         var upperX = Lerp((UpperValue - Minimum) / range, left, right);
 
-        // Distance from pointer to each thumb center (2D)
         var distLower = Math.Sqrt((x - lowerX) * (x - lowerX) + (y - centerY) * (y - centerY));
         var distUpper = Math.Sqrt((x - upperX) * (x - upperX) + (y - centerY) * (y - centerY));
 
-        // Only register if within the virtual hit radius
         var minDist = Math.Min(distLower, distUpper);
         if (minDist > ThumbHitRadius * 2)
         {
-            // Click is far from both thumbs — pick nearest by X only
             return Math.Abs(x - lowerX) <= Math.Abs(x - upperX) ? DragTarget.Lower : DragTarget.Upper;
         }
 
@@ -320,16 +298,13 @@ public class RangeSlider : Control
         right = trackRight - EdgeInset;
     }
 
-    // ── Rendering ───────────────────────────────────────────────
-
     public override void Render(DrawingContext context)
     {
         var w = Bounds.Width;
         var h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
 
-        // Paint the full bounds transparent so the whole control is hit-testable — otherwise only
-        // the drawn pixels (track / thumbs / dots) receive clicks, leaving dead gaps between them.
+        // Avalonia: only drawn pixels receive clicks, so paint the whole control.
         context.FillRectangle(Brushes.Transparent, new Rect(0, 0, w, h));
 
         var range = Maximum - Minimum;
@@ -342,8 +317,6 @@ public class RangeSlider : Control
 
         GetThumbRange(out var rangeLeft, out var rangeRight);
 
-        // Unified model: the active band spans [loFrac, hiFrac]. Range mode has a lower thumb;
-        // single mode fills from the track start (loFrac = 0) with no lower thumb.
         var hasLowerThumb = IsRange;
         var loFrac = hasLowerThumb ? (LowerValue - Minimum) / range : 0.0;
         var hiFrac = ((hasLowerThumb ? UpperValue : Value) - Minimum) / range;
@@ -351,18 +324,15 @@ public class RangeSlider : Control
         var loX = Lerp(loFrac, rangeLeft, rangeRight);
         var hiX = Lerp(hiFrac, rangeLeft, rangeRight);
 
-        // Left inactive segment (only when a lower thumb splits it from the active band)
         if (hasLowerThumb)
             DrawSegment(context, trackLeft, loX - ThumbEdgeGap, trackTop,
                 TrackCornerRadius, InsideCornerRadius, _palette.InactiveTrack);
 
-        // Active segment: lower thumb (or track start in single mode) → upper thumb
         var activeLeft = hasLowerThumb ? loX + ThumbEdgeGap : trackLeft;
         var activeLeftRadius = hasLowerThumb ? InsideCornerRadius : TrackCornerRadius;
         DrawSegment(context, activeLeft, hiX - ThumbEdgeGap, trackTop,
             activeLeftRadius, InsideCornerRadius, _palette.ActiveTrack);
 
-        // Right inactive segment
         DrawSegment(context, hiX + ThumbEdgeGap, trackRight, trackTop,
             InsideCornerRadius, TrackCornerRadius, _palette.InactiveTrack);
 
@@ -385,11 +355,6 @@ public class RangeSlider : Control
         context.DrawGeometry(new SolidColorBrush(color), null, geo);
     }
 
-    /// <summary>
-    /// Draws the tick dots. A dot is active when its fraction is within the active band
-    /// [loFrac, hiFrac]; dots overlapping either thumb position are skipped. (Single mode passes
-    /// loFrac = 0, so the "lower thumb" sits at the track edge where no dot is drawn.)
-    /// </summary>
     private void DrawTickDots(DrawingContext context, double rangeLeft, double rangeRight,
         double centerY, double loFrac, double hiFrac)
     {
@@ -417,8 +382,6 @@ public class RangeSlider : Control
 
     private void DrawThumb(DrawingContext context, double x, double centerY, bool pressed = false)
     {
-        // Slightly shorter thumb while held — a subtle "pressed" cue. The clickable area is the
-        // virtual ThumbHitRadius, so shrinking the visual doesn't affect grabbing it.
         var height = pressed ? ThumbHeight - ThumbPressShrink : ThumbHeight;
         var rect = new Rect(x - ThumbWidth / 2, centerY - height / 2, ThumbWidth, height);
         context.DrawRectangle(new SolidColorBrush(_palette.Thumb), null, rect, ThumbCornerRadius, ThumbCornerRadius);

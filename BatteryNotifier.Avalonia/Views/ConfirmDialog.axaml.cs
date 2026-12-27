@@ -6,10 +6,6 @@ using Avalonia.Interactivity;
 
 namespace BatteryNotifier.Avalonia.Views;
 
-/// <summary>
-/// Small theme-aware yes/no confirmation shown modally over its owner. Returns <c>true</c> only
-/// if the user picks the confirm action; Cancel, Escape, or closing returns <c>false</c>.
-/// </summary>
 public partial class ConfirmDialog : Window
 {
     public ConfirmDialog()
@@ -23,7 +19,6 @@ public partial class ConfirmDialog : Window
         }
     }
 
-    /// <summary>Shows the dialog modally over <paramref name="owner"/> and awaits the user's choice.</summary>
     public static Task<bool> ShowAsync(Window owner, string title, string message, string confirmText = "Remove")
     {
         var dialog = new ConfirmDialog();

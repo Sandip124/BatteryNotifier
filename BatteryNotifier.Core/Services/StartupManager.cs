@@ -4,9 +4,6 @@ using Serilog;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Manages application auto-startup on system boot
-/// </summary>
 public static class StartupManager
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("StartupManager");
@@ -41,7 +38,7 @@ public static class StartupManager
 
             var lnkFile = Path.Combine(startupDir, $"{AppName}.lnk");
 
-            // Migrate: clean up legacy VBScript-based startup from previous versions
+            // Compat: earlier versions registered a VBScript.
             var oldVbsFile = Path.Combine(startupDir, $"{AppName}.vbs");
             if (File.Exists(oldVbsFile))
             {
@@ -107,15 +104,12 @@ public static class StartupManager
 </plist>";
 
                 File.WriteAllText(plistPath, plistContent);
-                // No launchctl load — macOS automatically loads plist files
-                // from ~/Library/LaunchAgents at login. Calling load here
-                // would immediately spawn a duplicate instance.
+                // macOS: launchd loads this file at login. launchctl load would start a second instance now.
             }
             else
             {
                 if (File.Exists(plistPath))
                 {
-                    // Unload to prevent it from launching at next login
                     ExecuteCommand("launchctl", "bootout", $"gui/{GetUid()}", plistPath);
                     File.Delete(plistPath);
                 }
@@ -135,7 +129,6 @@ public static class StartupManager
             return processPath;
         }
 
-        // Fallback
         return System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty;
     }
 
@@ -181,11 +174,9 @@ public static class StartupManager
             var startupDir = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
             if (string.IsNullOrEmpty(startupDir)) return false;
 
-            // Check for current .lnk shortcut
             if (File.Exists(Path.Combine(startupDir, $"{AppName}.lnk")))
                 return true;
 
-            // Check for legacy .vbs (from previous versions, will be migrated on next enable)
             return File.Exists(Path.Combine(startupDir, $"{AppName}.vbs"));
         }
         catch

@@ -7,10 +7,6 @@ using static BatteryNotifier.Avalonia.Controls.Gradients;
 
 namespace BatteryNotifier.Avalonia.Controls;
 
-/// <summary>
-/// Renders a battery-shaped glass badge with cylindrical 3D shading,
-/// metallic body border, and terminal cap — matching BatteryIndicatorControl aesthetics.
-/// </summary>
 internal class GlassBadge : Control
 {
     public static readonly StyledProperty<string> TextProperty =
@@ -45,7 +41,6 @@ internal class GlassBadge : Control
         set => SetValue(PercentProperty, value);
     }
 
-
     public override void Render(DrawingContext context)
     {
         var w = Bounds.Width;
@@ -54,7 +49,6 @@ internal class GlassBadge : Control
 
         var color = AccentColor;
 
-        // Layout: [body] [gap] [terminal cap]
         var termW = w * 0.055;
         var termGap = w * 0.012;
         var bodyW = w - termW - termGap;
@@ -67,8 +61,6 @@ internal class GlassBadge : Control
         DrawTerminalCap(context, bodyW + termGap, h, termW);
         DrawText(context, bodyRect);
     }
-
-    // ── Glass body with metallic edge ──
 
     private void DrawGlassBody(DrawingContext ctx, Rect rect, double cornerR, Color color)
     {
@@ -92,7 +84,6 @@ internal class GlassBadge : Control
                 ctx.DrawRectangle(bodyBrush, null, new Rect(rect.X, rect.Y, rect.Width * fillFraction, rect.Height));
         }
 
-        // Metallic edge border — bright top, dark bottom
         var edgePen = new Pen(Vertical(
             (White(130), 0.0),
             (White(60), 0.3),
@@ -102,7 +93,6 @@ internal class GlassBadge : Control
 
         ctx.DrawRectangle(null, edgePen, rect, cornerR, cornerR);
 
-        // Diffuse interior glow
         var diffuse = new RadialGradientBrush
         {
             Center = new RelativePoint(0.5, 0.35, RelativeUnit.Relative),
@@ -119,8 +109,6 @@ internal class GlassBadge : Control
         ctx.DrawRectangle(diffuse, null, rect, cornerR, cornerR);
     }
 
-    // ── Reflective layers ──
-
     private static void DrawReflections(DrawingContext ctx, Rect body, double cornerR)
     {
         var clip = new RectangleGeometry(body, cornerR, cornerR);
@@ -130,35 +118,26 @@ internal class GlassBadge : Control
         var h = body.Height;
         var insetX = w * 0.08;
 
-        // Specular highlight band — top 38%
         ctx.DrawRectangle(Vertical(
             (White(75), 0.0),
             (White(35), 0.4),
             (White(0), 1.0)), null, new Rect(0, 0, w, h * 0.38));
 
-        // Thin bright specular line at top
         DrawLightBeam(ctx, new Rect(insetX, h * 0.09, w - insetX * 2, Math.Max(1.2, h * 0.04)), 85, 115);
 
-        // Upper broad reflective beam
         DrawLightBeam(ctx, new Rect(insetX, h * 0.14, w - insetX * 2, h * 0.30), 45, 60);
 
-        // Mid shadow band
         DrawShadowBeam(ctx, new Rect(insetX * 1.5, h * 0.56, w - insetX * 3, h * 0.10), 14, 22);
 
-        // Thin accent shadow
         DrawShadowBeam(ctx, new Rect(insetX * 2, h * 0.68, w - insetX * 4, Math.Max(1.0, h * 0.035)), 8, 15);
 
-        // Bottom reflected light
         ctx.DrawRectangle(Vertical(
             (White(0), 0.0),
             (White(12), 0.5),
             (White(24), 1.0)), null, new Rect(0, h * 0.80, w, h * 0.20));
 
-        // Bottom edge highlight
         DrawLightBeam(ctx, new Rect(insetX * 1.5, h * 0.88, w - insetX * 3, Math.Max(1.0, h * 0.03)), 18, 28);
     }
-
-    // ── Terminal cap — brushed metal nub ──
 
     private static void DrawTerminalCap(DrawingContext ctx, double x, double bodyH, double termW)
     {
@@ -167,7 +146,6 @@ internal class GlassBadge : Control
         var termRect = new Rect(x, termY, termW, termH);
         var termCornerR = Math.Min(termW * 0.35, termH * 0.25);
 
-        // Metallic cylinder gradient
         var metalBrush = Vertical(
             (Color.FromRgb(155, 160, 172), 0.0),
             (Color.FromRgb(200, 205, 215), 0.12),
@@ -179,7 +157,6 @@ internal class GlassBadge : Control
         var metalPen = new Pen(new SolidColorBrush(Color.FromArgb(120, 80, 85, 95)), 0.8);
         ctx.DrawRectangle(metalBrush, metalPen, termRect, termCornerR, termCornerR);
 
-        // Specular highlight stripe down the center
         var highlightW = termW * 0.5;
         var highlightRect = new Rect(x + (termW - highlightW) / 2, termY + 1, highlightW, termH - 2);
         ctx.DrawRectangle(Vertical(
@@ -190,8 +167,6 @@ internal class GlassBadge : Control
             (White(20), 1.0)), null, highlightRect, termCornerR * 0.5, termCornerR * 0.5);
     }
 
-    // ── Centered percentage text ──
-
     private void DrawText(DrawingContext ctx, Rect bodyRect)
     {
         if (string.IsNullOrEmpty(Text)) return;
@@ -199,7 +174,6 @@ internal class GlassBadge : Control
         var fontSize = bodyRect.Height * 0.46;
         var typeface = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
 
-        // Drop shadow
         var shadowFt = new FormattedText(Text, CultureInfo.InvariantCulture,
             FlowDirection.LeftToRight, typeface, fontSize,
             new SolidColorBrush(Black(70)));
@@ -207,7 +181,6 @@ internal class GlassBadge : Control
         var ty = bodyRect.Y + (bodyRect.Height - shadowFt.Height) / 2;
         ctx.DrawText(shadowFt, new Point(tx, ty + 1.2));
 
-        // White text
         var ft = new FormattedText(Text, CultureInfo.InvariantCulture,
             FlowDirection.LeftToRight, typeface, fontSize, Brushes.White);
         ctx.DrawText(ft, new Point(tx, ty));

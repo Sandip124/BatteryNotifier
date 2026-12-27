@@ -26,10 +26,8 @@
       <Border Padding="4">
         <Grid>
 
-        <!-- Home screen (always visible — settings overlays on top) -->
         <Grid RowDefinitions="Auto,*">
 
-            <!-- Header (drag handle) — ZIndex keeps it above the ambient glow -->
             <Border Grid.Row="0" Padding="12,10" Name="TitleBar"  CornerRadius="12"
                     ZIndex="1"
                     Background="{DynamicResource AppHeaderBackground}"
@@ -55,12 +53,10 @@
                 </Grid>
             </Border>
 
-            <!-- Battery Status -->
             <Grid Grid.Row="1" ColumnDefinitions="*" ClipToBounds="False">
                 <Border Margin="8,4,8,8" ClipToBounds="False">
                     <Grid RowDefinitions="*,Auto,Auto" ColumnDefinitions="*" ClipToBounds="False">
 
-                        <!-- Battery display area — tappable to open health details -->
                         <StackPanel Grid.Row="0" HorizontalAlignment="Center" VerticalAlignment="Center"
                                     Spacing="0" ClipToBounds="False">
                             <controls:BatteryIndicatorControl
@@ -71,7 +67,6 @@
                                        Margin="0,12,0,0"
                                        Text="{Binding BatteryPercentage, StringFormat='{}{0:F0}%'}" />
 
-                            <!-- Charging status — green, prominent -->
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
                                         Margin="0,2,0,0"
                                         IsVisible="{Binding IsCharging}">
@@ -84,7 +79,6 @@
                                            Foreground="#4CAF50" Text="{Binding BatteryStatus}" />
                             </StackPanel>
 
-                            <!-- Discharging status — uses foreground, not subtle -->
                             <TextBlock TextAlignment="Center" FontSize="14"
                                        Margin="0,2,0,0"
                                        FontWeight="SemiBold"
@@ -92,7 +86,6 @@
                                        IsVisible="{Binding IsCharging, Converter={x:Static BoolConverters.Not}}"
                                        Text="{Binding BatteryStatus}" />
 
-                            <!-- Contextual detail: time + tip — lighter, clearly secondary -->
                             <TextBlock TextAlignment="Center"
                                        Margin="0,4,0,0"
                                        FontSize="11.5"
@@ -101,7 +94,6 @@
                                        IsVisible="{Binding StatusLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                        Text="{Binding StatusLine}" />
 
-                            <!-- Health pill (clickable) -->
                             <Border HorizontalAlignment="Center"
                                     Margin="0,10,0,0"
                                     Padding="10,5"
@@ -123,7 +115,6 @@
                             </Border>
                         </StackPanel>
 
-                        <!-- DND notice -->
                         <Border Grid.Row="1"
                                 IsVisible="{Binding IsDndActive}"
                                 CornerRadius="8" Padding="10,7"
@@ -144,7 +135,6 @@
                             </Grid>
                         </Border>
 
-                        <!-- Notifications paused notice (hidden when DND is active — DND already suppresses) -->
                         <Border Grid.Row="1"
                                 IsVisible="{Binding ShowPausedBanner}"
                                 CornerRadius="8" Padding="10,7"
@@ -172,7 +162,6 @@
                             </Grid>
                         </Border>
 
-                        <!-- Pause Notifications (hidden while paused — the banner above already covers that state) -->
                         <StackPanel Grid.Row="2" Margin="0,6,0,0" Spacing="6"
                                     IsVisible="{Binding !IsNotificationsPaused}">
                             <TextBlock Margin="4,0,0,0" FontSize="12" FontWeight="Normal"
@@ -221,19 +210,15 @@
                 </Border>
             </Grid>
 
-
         </Grid>
 
-        <!-- Settings screen (overlays home when CurrentView is set) -->
         <ContentControl x:Name="SettingsContent"
                         Content="{Binding CurrentView}"
                         Background="{DynamicResource AppWindowBackground}"
                         IsVisible="False"
                         RenderTransform="translateX(400px)">
-            <!-- Transitions set dynamically in code-behind for directional easing -->
         </ContentControl>
 
-        <!-- Inline notification toast -->
         <Border IsVisible="{Binding IsInlineNotificationVisible}"
                 VerticalAlignment="Top" HorizontalAlignment="Stretch"
                 Margin="8,56,8,0"
@@ -276,13 +261,11 @@
         </Grid>
       </Border>
 
-      <!-- Health bottom sheet — outside padding, fills full clip area -->
       <components:HealthBottomSheet
           x:Name="HealthSheet"
           IsVisible="False"
           ZIndex="5" />
 
-      <!-- Pause-duration bottom sheet — outside padding, fills full clip area -->
       <components:PauseDurationSheet
           x:Name="PauseSheet"
           IsVisible="False"

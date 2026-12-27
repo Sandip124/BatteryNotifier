@@ -36,7 +36,6 @@ public sealed class HealthDashboardViewModel : ViewModelBase, IDisposable
             if (_disposed) return;
             Dispatcher.UIThread.Post(() => this.RaisePropertyChanged(nameof(LastUpdatedDisplay)));
         }, null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
-
     }
 
     private void OnHealthUpdated(object? sender, BatteryHealthInfo info)
@@ -60,7 +59,6 @@ public sealed class HealthDashboardViewModel : ViewModelBase, IDisposable
 
         var store = Core.Store.BatteryManagerStore.Instance;
 
-        // No battery present (desktop) or battery not detected
         if (store.HasNoBattery || store.IsUnknown)
         {
             SetNoBatteryState();
@@ -70,7 +68,6 @@ public sealed class HealthDashboardViewModel : ViewModelBase, IDisposable
         var cached = MergeWithCache(info);
         _lastUpdated = DateTime.UtcNow;
 
-        // Battery is fully degraded — all metrics empty/zero after fetch
         if (IsBatteryDataEmpty(cached))
         {
             SetDegradedBatteryState();
@@ -175,7 +172,6 @@ public sealed class HealthDashboardViewModel : ViewModelBase, IDisposable
             : cached.CycleCount.ToString()!;
     }
 
-
     public double HealthPercent
     {
         get;
@@ -241,8 +237,6 @@ public sealed class HealthDashboardViewModel : ViewModelBase, IDisposable
     }
 
     public string LastUpdatedDisplay => TimeFormat.Ago(DateTime.UtcNow - _lastUpdated);
-
-    // ── Battery History ─────────────────────────────────────────
 
     public IReadOnlyList<ChargeHistoryEntry>? ChargeHistory
     {

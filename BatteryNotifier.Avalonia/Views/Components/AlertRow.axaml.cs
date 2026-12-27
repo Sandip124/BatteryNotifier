@@ -23,7 +23,6 @@ public partial class AlertRow : UserControl
         InitializeComponent();
     }
 
-    // Confirm before removing — the ✕ is small and deletion is irreversible.
     private async void OnDeleteAlertClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not AlertRowViewModel vm) return;
@@ -36,14 +35,12 @@ public partial class AlertRow : UserControl
                 : $"“{vm.Label}” will be removed.",
             "Remove");
 
-        // A modal dialog deactivates the flyout window; re-check auto-hide after it closes.
         (owner as MainWindow)?.ScheduleAutoHideCheck();
 
         if (confirmed)
             vm.DeleteCommand.Execute().Subscribe();
     }
 
-    // Reveal the inline editor and focus it with the text selected.
     private void OnEditLabelClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not AlertRowViewModel vm) return;
@@ -96,8 +93,6 @@ public partial class AlertRow : UserControl
                     return;
                 }
 
-                // Find the root panel to overlay into — avoids reparenting content
-                // which would reset the ScrollViewer position
                 var rootPanel = FindRootPanel(ownerWindow);
                 Border? backdrop = null;
                 var backdropDismissed = false;
@@ -108,7 +103,7 @@ public partial class AlertRow : UserControl
                     {
                         Background = new SolidColorBrush(Color.FromArgb(160, 0, 0, 0)),
                         IsHitTestVisible = false,
-                        Margin = new Thickness(-4), // extend past window padding
+                        Margin = new Thickness(-4),
                         ZIndex = 100
                     };
                     rootPanel.Children.Add(backdrop);
@@ -172,15 +167,11 @@ public partial class AlertRow : UserControl
         }
     }
 
-    /// <summary>
-    /// Walks the window content tree to find a Panel we can add an overlay child to.
-    /// </summary>
     private static Panel? FindRootPanel(Window window)
     {
         if (window.Content is Panel panel)
             return panel;
 
-        // The MainWindow structure is Border > Border > Grid — dig into it
         if (window.Content is Decorator decorator)
         {
             var child = decorator.Child;

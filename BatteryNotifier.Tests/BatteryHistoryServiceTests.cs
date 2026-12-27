@@ -71,7 +71,6 @@ public class BatteryHistoryServiceTests
     [Fact]
     public void CorruptJson_Throws_JsonException()
     {
-        // BatteryHistoryService catches this and starts fresh — verify it does throw
         Assert.Throws<JsonException>(() =>
             JsonSerializer.Deserialize<List<ChargeHistoryEntry>>(
                 "not valid json{{{", BatteryHistoryJsonContext.Default.Options));

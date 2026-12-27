@@ -8,7 +8,6 @@ public class AlertEvaluationServiceTests
 {
     private static AlertEvaluationService CreateService()
     {
-        // Use reflection to create a fresh instance (bypass singleton for test isolation)
         var ctor = typeof(AlertEvaluationService).GetConstructor(
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance,
             null, Type.EmptyTypes, null);
@@ -24,7 +23,6 @@ public class AlertEvaluationServiceTests
         var svc = CreateService();
         var alerts = new[] { MakeAlert(0, 25) };
 
-        // Battery at 20% — inside range, first check = trigger
         var triggered = svc.EvaluateAlerts(alerts, 20,
             BatteryPowerLineStatus.Offline);
 
@@ -38,10 +36,8 @@ public class AlertEvaluationServiceTests
         var svc = CreateService();
         var alerts = new[] { MakeAlert(0, 25) };
 
-        // First evaluation triggers
         svc.EvaluateAlerts(alerts, 20, BatteryPowerLineStatus.Offline);
 
-        // Second evaluation — still inside, should NOT re-trigger
         var triggered = svc.EvaluateAlerts(alerts, 18,
             BatteryPowerLineStatus.Offline);
 
@@ -54,13 +50,10 @@ public class AlertEvaluationServiceTests
         var svc = CreateService();
         var alerts = new[] { MakeAlert(0, 25) };
 
-        // Enter
         svc.EvaluateAlerts(alerts, 20, BatteryPowerLineStatus.Offline);
 
-        // Exit (beyond debounce buffer of 2)
         svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline);
 
-        // Re-enter
         var triggered = svc.EvaluateAlerts(alerts, 20,
             BatteryPowerLineStatus.Offline);
 
@@ -73,13 +66,10 @@ public class AlertEvaluationServiceTests
         var svc = CreateService();
         var alerts = new[] { MakeAlert(0, 25) };
 
-        // Enter
         svc.EvaluateAlerts(alerts, 20, BatteryPowerLineStatus.Offline);
 
-        // Move just outside but within debounce buffer (25 + 2 = 27)
         svc.EvaluateAlerts(alerts, 26, BatteryPowerLineStatus.Offline);
 
-        // Back inside — should NOT trigger since never fully disarmed
         var triggered = svc.EvaluateAlerts(alerts, 24,
             BatteryPowerLineStatus.Offline);
 
@@ -105,13 +95,10 @@ public class AlertEvaluationServiceTests
         var svc = CreateService();
         var alerts = new[] { MakeAlert(0, 25) };
 
-        // Enter
         svc.EvaluateAlerts(alerts, 20, BatteryPowerLineStatus.Offline);
 
-        // Reset
         svc.ResetAll();
 
-        // Re-enter — should trigger since state was cleared
         var triggered = svc.EvaluateAlerts(alerts, 20,
             BatteryPowerLineStatus.Offline);
 
@@ -124,8 +111,7 @@ public class AlertEvaluationServiceTests
         var svc = CreateService();
         var alerts = new[] { MakeAlert(0, 40) };
 
-        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline); // enter @30
-        // A ≥5% fall since the last alert re-notifies immediately (fast/degraded drain).
+        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline);
         var triggered = svc.EvaluateAlerts(alerts, 25,
             BatteryPowerLineStatus.Offline);
 
@@ -139,7 +125,6 @@ public class AlertEvaluationServiceTests
         var alerts = new[] { MakeAlert(0, 40) };
 
         svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline);
-        // 3% drop, no time elapsed → below the rapid-drop step and inside the interval.
         var triggered = svc.EvaluateAlerts(alerts, 27,
             BatteryPowerLineStatus.Offline);
 
@@ -154,8 +139,8 @@ public class AlertEvaluationServiceTests
         svc.Clock = () => now;
         var alerts = new[] { MakeAlert(0, 40) };
 
-        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline); // fire @30
-        now = now.AddMinutes(3); // past the first re-notify interval (2 min), same level
+        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline);
+        now = now.AddMinutes(3);
 
         var triggered = svc.EvaluateAlerts(alerts, 30,
             BatteryPowerLineStatus.Offline);
@@ -172,7 +157,7 @@ public class AlertEvaluationServiceTests
         var alerts = new[] { MakeAlert(0, 40) };
 
         svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline);
-        now = now.AddMinutes(1); // under the 2 min interval
+        now = now.AddMinutes(1);
 
         var triggered = svc.EvaluateAlerts(alerts, 30,
             BatteryPowerLineStatus.Offline);
@@ -188,14 +173,13 @@ public class AlertEvaluationServiceTests
         svc.Clock = () => now;
         var alerts = new[] { MakeAlert(0, 40) };
 
-        // Build the escalation: after two fires the next interval would be 5 min.
-        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline); // count 1
+        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline);
         now = now.AddMinutes(3);
-        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline); // count 2
+        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline);
 
-        svc.RecordDismissal("test1", userInitiated: false); // ignored → reset escalation
+        svc.RecordDismissal("test1", userInitiated: false);
 
-        now = now.AddMinutes(3); // 3 min ≥ reset interval (2 min), < the escalated 5 min
+        now = now.AddMinutes(3);
         var triggered = svc.EvaluateAlerts(alerts, 30,
             BatteryPowerLineStatus.Offline);
 
@@ -210,13 +194,13 @@ public class AlertEvaluationServiceTests
         svc.Clock = () => now;
         var alerts = new[] { MakeAlert(0, 40) };
 
-        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline); // count 1
+        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline);
         now = now.AddMinutes(3);
-        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline); // count 2 (next = 5 min)
+        svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline);
 
-        svc.RecordDismissal("test1", userInitiated: true); // acknowledged → keep escalation
+        svc.RecordDismissal("test1", userInitiated: true);
 
-        now = now.AddMinutes(3); // < the escalated 5 min
+        now = now.AddMinutes(3);
         var triggered = svc.EvaluateAlerts(alerts, 30,
             BatteryPowerLineStatus.Offline);
 
@@ -232,7 +216,7 @@ public class AlertEvaluationServiceTests
         var alerts = new[] { MakeAlert(0, 40) };
 
         svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline);
-        Assert.Equal(0, svc.GetEscalationCount("test1")); // first delivery → 0 prior
+        Assert.Equal(0, svc.GetEscalationCount("test1"));
 
         now = now.AddMinutes(3);
         svc.EvaluateAlerts(alerts, 30, BatteryPowerLineStatus.Offline);
@@ -242,7 +226,6 @@ public class AlertEvaluationServiceTests
     [Fact]
     public void LowAlert_WhilePluggedIn_DoesNotFire()
     {
-        // Low alerts are "plug in" reminders — irrelevant once the charger is connected.
         var svc = CreateService();
         var alerts = new[] { MakeAlert(0, 25) };
 
@@ -265,7 +248,6 @@ public class AlertEvaluationServiceTests
     [Fact]
     public void FullAlert_WhileUnplugged_DoesNotFire()
     {
-        // Full alerts are "unplug now" reminders — irrelevant when running on battery.
         var svc = CreateService();
         var alerts = new[] { MakeAlert(80, 100) };
 
@@ -288,7 +270,6 @@ public class AlertEvaluationServiceTests
     [Fact]
     public void NeutralCustomAlert_FiresRegardlessOfCharger()
     {
-        // A mid-range custom alert (Neutral tone) is generic — the charger state doesn't gate it.
         Assert.Single(CreateService().EvaluateAlerts(
             new[] { MakeAlert(30, 70) }, 50, BatteryPowerLineStatus.Online));
         Assert.Single(CreateService().EvaluateAlerts(
@@ -305,7 +286,6 @@ public class AlertEvaluationServiceTests
             MakeAlert(80, 100, "high")
         };
 
-        // Battery at 20% — only low alert triggers
         var triggered = svc.EvaluateAlerts(alerts, 20,
             BatteryPowerLineStatus.Offline);
 

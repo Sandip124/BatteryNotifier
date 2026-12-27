@@ -52,7 +52,6 @@ public sealed class AlertRowViewModel : ViewModelBase, IDisposable
     public bool ShowLabelDisplay => CanDelete && !_isEditingLabel;
     public bool ShowLabelEditor => CanDelete && _isEditingLabel;
 
-    /// <summary>Flash color palette for battery alerts.</summary>
     public static IReadOnlyList<FlashColorOption> FlashColorOptions { get; } =
     [
         new("Green", AlertAccent.GreenHex),
@@ -96,7 +95,6 @@ public sealed class AlertRowViewModel : ViewModelBase, IDisposable
         DeleteCommand = ReactiveCommand.Create(() => onDelete(this));
     }
 
-    /// <summary>Saves once typing or dragging pauses.</summary>
     private void SaveSoon() => _editSave.Debounce(() => Dispatcher.UIThread.Post(SyncAndSave), 500);
 
     private void SyncAndSave()
@@ -207,7 +205,6 @@ public sealed class AlertRowViewModel : ViewModelBase, IDisposable
         set => FlashColor = value.Hex;
     }
 
-
     public string SoundDisplayName
     {
         get;
@@ -235,7 +232,6 @@ public sealed class AlertRowViewModel : ViewModelBase, IDisposable
             SoundDisplayName = Path.GetFileName(sound) ?? "Custom file";
     }
 
-    /// <summary>True while this alert's preview is showing — drives the play/stop toggle button.</summary>
     public bool IsPreviewing
     {
         get;

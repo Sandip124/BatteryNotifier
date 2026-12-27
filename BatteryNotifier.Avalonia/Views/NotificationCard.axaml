@@ -40,7 +40,6 @@
         <Grid Cursor="Hand">
 
             <Panel>
-                <!-- Accent color wash, fading left to right -->
                 <Border x:Name="AccentWash" CornerRadius="16,16,0,0" Opacity="0.1" />
 
                 <Grid ColumnDefinitions="*,Auto">
@@ -86,7 +85,6 @@
                     </Button>
                 </Grid>
             </Panel>
-
 
             <Border Height="3" VerticalAlignment="Bottom"
                     Background="Transparent"

@@ -18,42 +18,30 @@ public sealed class AppSettings
     private readonly Lock _saveLock = new();
     private static string SettingsFilePath => Path.Combine(GetSettingsDirectory(), SettingsFileName);
 
-    // Window Settings
     public bool StartMinimized { get; set; } = true;
     public int? WindowPositionX { get; set; }
     public int? WindowPositionY { get; set; }
 
-    // Theme Settings
     public ThemeMode ThemeMode { get; set; } = ThemeMode.System;
 
-    // Startup Settings
     public bool LaunchAtStartup { get; set; } = true;
 
-    // Update Settings
     public bool AutoCheckForUpdates { get; set; } = true;
 
-    // Multi-level alerts
     public List<BatteryAlert> Alerts { get; set; } = new();
     public int SettingsVersion { get; set; } = 1;
 
-    // Screen flash for Avalonia-native notifications
     public bool ScreenFlashEnabled { get; set; } = true;
     
-    /// <summary>Alert sound volume, 0–100. 0 = muted (no sound played).</summary>
     public int AlertVolume { get; set; } = 100;
 
-    /// <summary>
-    /// Alerts setting for charger plugged in or out
-    /// </summary>
     public bool AcAlerts { get; set; } = true;
 
-    // Notification card position on screen
     public NotificationPosition NotificationPosition { get; set; } = NotificationPosition.TopCenter;
 
-    // App Identity
     public string AppId { get; set; } = Guid.NewGuid().ToString();
 
-    // Fields of settings version 1 (app 4.0.x), read once by MigrateToAlerts and then dropped.
+    // Compat: settings version 1 (app 4.0.x). MigrateToAlerts reads these once and clears them.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? FullBatteryNotification { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? LowBatteryNotification { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? FullBatteryNotificationValue { get; set; }
@@ -106,7 +94,7 @@ public sealed class AppSettings
         }
         catch (JsonException)
         {
-            // Try JSON first: an encrypted file can start with any byte, including '{'.
+            // Compat: an encrypted file can start with any byte, including '{', so try JSON first.
             settings = Parse(EncryptedSettingsImport.Decrypt(file, GetSettingsDirectory()));
             needsSave = true;
         }
@@ -125,7 +113,7 @@ public sealed class AppSettings
         return settings;
     }
 
-    // Reads through a stream because that overload accepts the byte order mark some editors add.
+    // .NET: only the stream overload accepts the byte order mark that some editors add.
     private static AppSettings Parse(byte[] json)
     {
         var settings = JsonSerializer.Deserialize(new MemoryStream(json), AppSettingsJsonContext.Default.AppSettings)
@@ -151,30 +139,20 @@ public sealed class AppSettings
         }
     }
 
-    /// <summary>
-    /// Validates sound paths loaded from settings JSON.
-    /// Allows built-in sounds ("builtin:...") and absolute canonical file paths.
-    /// Rejects anything else to prevent path traversal or injection from tampered settings.
-    /// </summary>
     private static string? SanitizeSoundPath(string? path)
     {
         if (string.IsNullOrEmpty(path))
             return null;
 
-        // Built-in sounds are safe — resolved via dictionary lookup
         if (path.StartsWith("builtin:", StringComparison.Ordinal))
             return path;
 
-        // Custom library sounds — resolved via CustomSoundsLibrary
         if (path.StartsWith("custom:", StringComparison.Ordinal))
             return path;
 
-        // Bundled editor's choice sounds — resolved via BundledSounds
         if (path.StartsWith("bundled:", StringComparison.Ordinal))
             return path;
 
-        // Normalize to canonical form (resolves / vs \ on Windows, .., etc.) and require it
-        // to still be an absolute path afterward.
         return FileSafety.TryCanonicalize(path, out var canonical) ? canonical : null;
     }
 

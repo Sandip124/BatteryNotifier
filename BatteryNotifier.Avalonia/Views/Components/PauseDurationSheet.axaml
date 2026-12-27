@@ -15,11 +15,9 @@
             </Transitions>
         </Grid.Transitions>
 
-        <!-- Dim backdrop -->
         <Border Background="#80000000"
                 PointerPressed="Backdrop_PointerPressed" />
 
-        <!-- Sheet panel — pinned to the bottom, sized to its short content -->
         <Border x:Name="SheetPanel"
                 VerticalAlignment="Bottom"
                 CornerRadius="16,16,0,0"
@@ -32,7 +30,6 @@
             </Border.Transitions>
 
             <StackPanel Margin="16,8,16,16" Spacing="10">
-                <!-- Handle bar -->
                 <Border HorizontalAlignment="Center"
                         Width="40" Height="4"
                         CornerRadius="2"

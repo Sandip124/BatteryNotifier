@@ -12,8 +12,6 @@ namespace BatteryNotifier.Core.Managers
             _soundManager = soundManager;
         }
 
-        /// <summary>Plays the sound of the alert named by the notification's tag.</summary>
-        /// <param name="onSoundStarted">Fired when audio actually starts, or immediately if none plays.</param>
         public async Task PlayAlertSoundAsync(NotificationMessageEventArgs notification, Action onSoundStarted)
         {
             var settings = AppSettings.Instance;

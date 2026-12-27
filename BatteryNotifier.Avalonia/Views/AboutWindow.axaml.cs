@@ -29,9 +29,6 @@ public partial class AboutWindow : Window
         DiagnosticsButton.Click += (_, _) => Services.DiagnosticsCommand.Generate();
     }
 
-    /// <summary>
-    /// Shows the About window as a standalone window (no owner).
-    /// </summary>
     public void ShowStandalone()
     {
         Show();

@@ -27,7 +27,6 @@
     </UserControl.Styles>
 
     <Grid RowDefinitions="Auto,*">
-        <!-- Header (drag handle) -->
         <Border Grid.Row="0" Padding="12,10" Name="SettingsTitleBar" CornerRadius="12"
                 Background="{DynamicResource AppHeaderBackground}"
                 PointerPressed="SettingsTitleBar_PointerPressed">
@@ -51,7 +50,6 @@
         <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" Padding="0,10,0,0">
             <StackPanel Spacing="10" Margin="10,0,10,40">
 
-                <!-- Appearance & Behaviour -->
                 <StackPanel Spacing="6">
                     <TextBlock Margin="4,0,0,0" FontSize="12" FontWeight="Normal"
                                Foreground="{DynamicResource AppSubtleText}">APPEARANCE &amp; BEHAVIOUR</TextBlock>
@@ -60,7 +58,6 @@
                         <Border Padding="12,6">
                             <StackPanel Spacing="4">
 
-                                <!-- Theme -->
                                 <Grid ColumnDefinitions="*,Auto">
                                     <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="13">Theme</TextBlock>
                                     <Border Grid.Column="1" CornerRadius="9"
@@ -108,7 +105,6 @@
 
                                 <Border Classes="sep" Margin="0,1" />
 
-                                <!-- Launch at Startup -->
                                 <Grid ColumnDefinitions="*,42">
                                     <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="13">Launch at system startup</TextBlock>
                                     <ToggleSwitch Grid.Column="1"
@@ -119,7 +115,6 @@
 
                                 <Border Classes="sep" Margin="0,1" />
 
-                                <!-- Auto check for updates -->
                                 <Grid ColumnDefinitions="*,42">
                                     <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="13">Automatically check for updates</TextBlock>
                                     <ToggleSwitch Grid.Column="1"
@@ -133,21 +128,17 @@
                     </Border>
                 </StackPanel>
 
-                <!-- Notification Display -->
                 <StackPanel Spacing="6">
                     <TextBlock Margin="4,0,0,0" FontSize="12" FontWeight="Normal"
                                Foreground="{DynamicResource AppSubtleText}">NOTIFICATION DISPLAY</TextBlock>
                     <Border CornerRadius="12" BorderThickness="1" ClipToBounds="True"
                             Background="{DynamicResource AppCardBackground}">
                     <StackPanel>
-                        <!-- Position picker — monitor with position grid -->
                         <Border Padding="12,5">
                             <StackPanel Spacing="6">
                                 <TextBlock FontSize="12" Foreground="{DynamicResource AppSubtleText}">Notification Position</TextBlock>
 
-                                <!-- Monitor frame -->
                                 <StackPanel HorizontalAlignment="Center" Spacing="0">
-                                    <!-- Screen -->
                                     <Border Background="{DynamicResource AppWindowBackground}"
                                             CornerRadius="6" Padding="4"
                                             BorderBrush="{DynamicResource AppCardBorder}"
@@ -190,7 +181,6 @@
                                                 </Style>
                                             </Grid.Styles>
 
-                                            <!-- Top row -->
                                             <Button Grid.Row="0" Grid.Column="0" Classes="pos-btn"
                                                     Command="{Binding SetPositionCommand}"
                                                     CommandParameter="{x:Static services:NotificationPosition.TopLeft}"
@@ -213,9 +203,6 @@
                                                 <Border Classes="pos-card" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="4,3" />
                                             </Button>
 
-                                            <!-- Gap row (Row 1) separates top from bottom -->
-
-                                            <!-- Bottom row -->
                                             <Button Grid.Row="2" Grid.Column="0" Classes="pos-btn"
                                                     Command="{Binding SetPositionCommand}"
                                                     CommandParameter="{x:Static services:NotificationPosition.BottomLeft}"
@@ -240,7 +227,6 @@
                                         </Grid>
                                     </Border>
 
-                                    <!-- Monitor stand -->
                                     <Border Width="40" Height="6"
                                             Background="{DynamicResource AppCardBorder}"
                                             CornerRadius="0,0,2,2"
@@ -255,7 +241,6 @@
 
                         <Border Classes="sep" />
 
-                        <!-- Screen flash toggle -->
                         <Border Padding="12,6">
                             <Grid ColumnDefinitions="*,42">
                                 <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="13">Screen flash on notification</TextBlock>
@@ -268,7 +253,6 @@
 
                         <Border Classes="sep" />
 
-                        <!-- AC power status change alerts toggle -->
                         <Border Padding="12,6">
                             <Grid ColumnDefinitions="*,42">
                                 <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="13">AC power-status alerts</TextBlock>
@@ -281,7 +265,6 @@
 
                         <Border Classes="sep" />
 
-                        <!-- Alert volume -->
                         <Border Padding="12,6">
                             <StackPanel Spacing="6">
                                 <Grid ColumnDefinitions="*,Auto">
@@ -307,7 +290,6 @@
                     </Border>
                 </StackPanel>
 
-                <!-- Battery Alerts -->
                 <StackPanel Spacing="6">
                     <TextBlock Margin="4,0,0,0" FontSize="12" FontWeight="Normal"
                                Foreground="{DynamicResource AppSubtleText}">BATTERY ALERTS</TextBlock>

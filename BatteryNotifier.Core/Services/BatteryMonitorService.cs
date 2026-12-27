@@ -8,13 +8,6 @@ using Serilog;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Watches the battery (platform power events + a polling safety net) and orchestrates the
-/// notification pipeline: on each change it updates <see cref="BatteryManagerStore"/>, raises UI
-/// events, then asks <see cref="AlertEvaluationService"/> which alerts should fire and hands them to
-/// <see cref="NotificationService"/> for delivery. The decision logic itself lives in those two
-/// services — this class wires them to the OS and the battery poll.
-/// </summary>
 public sealed class BatteryMonitorService : IDisposable
 {
     private static readonly Lazy<BatteryMonitorService> _instance =
@@ -25,18 +18,16 @@ public sealed class BatteryMonitorService : IDisposable
     private readonly object _statusLock = new();
     private BatteryInfo? _lastPowerStatus;
 
-    // macOS: Darwin notify covers plug/unplug AND level changes — poll infrequently as safety net.
-    // Windows: WMI covers plug/unplug only — poll every 60s for level changes (reduced to 5s if WMI fails).
+    // Windows: WMI reports plugging in, not the level, so poll for it. On macOS the notification covers
+    // both.
     private static readonly int DefaultPollMs =
-        OperatingSystem.IsMacOS() ? 120_000   // 2 min safety net (Darwin notify is primary)
-        : 60_000;                             // Windows: WMI handles plug/unplug, poll for % changes
+        OperatingSystem.IsMacOS() ? 120_000
+        : 60_000;
 
     private int _actualPollMs = DefaultPollMs;
 
-    /// <summary>Raised on any battery change; read the new state from <see cref="BatteryManagerStore"/>.</summary>
     public event EventHandler? BatteryStatusChanged;
 
-    /// <summary>Raised on charger plug/unplug, just before <see cref="BatteryStatusChanged"/>.</summary>
     public event EventHandler? PowerLineStatusChanged;
 
     private readonly ILogger _logger;
@@ -51,10 +42,8 @@ public sealed class BatteryMonitorService : IDisposable
     {
         _logger = BatteryNotifierAppLogger.ForContext<BatteryMonitorService>();
 
-        // Ensure settings are loaded (triggers migration if needed)
         _ = AppSettings.Instance;
 
-        // Synchronous initial check so BatteryManagerStore is populated before UI reads it
         CheckBatteryAndPowerStatus(forceCheck: false, publishNotifications: false);
 
         if (OperatingSystem.IsWindows())
@@ -87,7 +76,6 @@ public sealed class BatteryMonitorService : IDisposable
             _logger.Error(ex, "Failed to initialize WMI Power event watcher. Falling back to faster polling.");
         }
 #endif
-        // WMI not available (not compiled, trimmed, or failed) — poll aggressively for both events and level
         _actualPollMs = 5_000;
         _logger.Information("WMI unavailable, using {Interval}ms polling fallback", _actualPollMs);
     }
@@ -98,8 +86,6 @@ public sealed class BatteryMonitorService : IDisposable
         CheckBatteryAndPowerStatus(forceCheck: true);
     }
 #endif
-
-    // ── macOS: Darwin notify API for instant power source changes ──
 
     [DllImport("libSystem.dylib")]
     private static extern int notify_register_file_descriptor(
@@ -141,7 +127,6 @@ public sealed class BatteryMonitorService : IDisposable
                 IsBackground = true
             };
             _macNotifyThread.Start();
-
         }
         catch (Exception ex)
         {
@@ -151,11 +136,10 @@ public sealed class BatteryMonitorService : IDisposable
 
     private void MacPowerNotifyLoop()
     {
-        // Each notification delivers a 4-byte int (the token) on the fd.
+        // macOS: each notification is a 4 byte token on the file descriptor.
         var buf = new byte[4];
         while (!_disposed)
         {
-            // Blocks until a power source change notification arrives
             var bytesRead = read(_macNotifyFd, buf, 4);
             if (bytesRead <= 0 || _disposed) break;
 
@@ -175,7 +159,6 @@ public sealed class BatteryMonitorService : IDisposable
         }
         catch (OperationCanceledException)
         {
-            // Expected on shutdown
         }
     }
 
@@ -212,8 +195,6 @@ public sealed class BatteryMonitorService : IDisposable
                 ResetNotificationTrackers();
         }
 
-        // Publish alert notifications only on real state transitions (level or power changed).
-        // forceCheck is for UI refresh only — it should not trigger notifications when nothing changed.
         if (publishNotifications && change.ShouldPublishNotification)
         {
             PublishAlertNotifications(currentStatus, change.CurrentLevel);
@@ -240,7 +221,6 @@ public sealed class BatteryMonitorService : IDisposable
 
     private void ResetNotificationTrackers()
     {
-        // AC Alerts (global): when disabled, charger plug/unplug must not re-notify.
         if (!AppSettings.Instance.AcAlerts)
         {
             _logger.Information("AC Alerts disabled — not resetting notification trackers on power line change");
@@ -259,7 +239,6 @@ public sealed class BatteryMonitorService : IDisposable
             _logger.Information("Notification suppressed: macOS clamshell mode (lid closed) — charger must stay connected");
             return;
         }
-
 
         var triggered = AlertEvaluationService.Instance.EvaluateAlerts(
             AppSettings.Instance.Alerts, currentLevel, currentStatus.PowerLineStatus);
@@ -281,25 +260,16 @@ public sealed class BatteryMonitorService : IDisposable
         });
     }
 
-    /// <summary>
-    /// When several overlapping alerts trigger at once, fire only the narrowest range — it's the
-    /// most specific match, and firing all of them would spam duplicates for one event.
-    /// </summary>
     private static BatteryAlert SelectNarrowestAlert(List<BatteryAlert> triggered) =>
         triggered.Count == 1
             ? triggered[0]
             : triggered.MinBy(a => a.UpperBound - a.LowerBound)!;
 
-    /// <summary>
-    /// Battery ≤10% while discharging is Critical — it bypasses user pause and DND so the alert
-    /// is always shown. Everything else is Normal.
-    /// </summary>
     private static NotificationPriority DeterminePriority(int currentLevel, BatteryChargeStatus chargeStatus) =>
         currentLevel <= 10 && chargeStatus != BatteryChargeStatus.Charging
             ? NotificationPriority.Critical
             : NotificationPriority.Normal;
 
-    /// <summary>Battery charge as an integer percent (0–100).</summary>
     private static int Percent(BatteryInfo status) => (int)(status.BatteryLifePercent * 100);
 
     private static void UpdateBatteryManagerStore(BatteryInfo currentStatus, int currentLevel)
@@ -322,11 +292,9 @@ public sealed class BatteryMonitorService : IDisposable
         if (!OperatingSystem.IsMacOS()) return false;
         if (status.PowerLineStatus != BatteryPowerLineStatus.Online) return false;
 
-        // Only suppress in clamshell mode (lid closed)
         return IsClamshellMode();
     }
 
-    /// <summary>macOS clamshell (lid-closed) detection via ioreg AppleClamshellState.</summary>
     internal static bool IsClamshellMode()
     {
         if (!OperatingSystem.IsMacOS()) return false;
@@ -343,15 +311,8 @@ public sealed class BatteryMonitorService : IDisposable
         }
     }
 
-    /// <summary>
-    /// Triggers an immediate battery status check (e.g., when the window becomes visible).
-    /// </summary>
     public void ForceCheck() => CheckBatteryAndPowerStatus(forceCheck: true);
 
-    /// <summary>
-    /// Evaluates what actions should be taken given a battery state transition.
-    /// Extracted for testability — the core decision logic of CheckBatteryAndPowerStatus.
-    /// </summary>
     internal static BatteryChangeResult EvaluateBatteryChange(
         BatteryInfo? lastStatus, BatteryInfo currentStatus, bool forceCheck)
     {
@@ -391,7 +352,6 @@ public sealed class BatteryMonitorService : IDisposable
         _cts?.Dispose();
         _cts = null;
 
-        // Unsubscribe WMI event handler before disposing the watcher
 #if WINDOWS
         if (_powerEventWatcher is System.Management.ManagementEventWatcher wmiWatcher)
         {
@@ -401,7 +361,6 @@ public sealed class BatteryMonitorService : IDisposable
         _powerEventWatcher?.Dispose();
         _powerEventWatcher = null;
 
-        // Clean up macOS Darwin notify resources.
         if (_macNotifyToken >= 0)
         {
             notify_cancel(_macNotifyToken);
@@ -412,7 +371,7 @@ public sealed class BatteryMonitorService : IDisposable
             close(_macNotifyFd);
             _macNotifyFd = -1;
         }
-        // Wait for the notify thread to exit (read() returns after fd is closed)
+        // macOS: closing the file descriptor ends the blocking read.
         _macNotifyThread?.Join(3000);
         _macNotifyThread = null;
 

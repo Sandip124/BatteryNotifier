@@ -20,10 +20,6 @@ using Serilog;
 
 namespace BatteryNotifier.Avalonia.Services;
 
-/// <summary>
-/// Avalonia-native notification delivery: screen flash + one persistent notification card.
-/// Dismissing the card stops sound and clears flash overlays. State is only touched on the UI thread.
-/// </summary>
 public sealed class NotificationDisplayService
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("NotificationDisplayService");
@@ -38,7 +34,6 @@ public sealed class NotificationDisplayService
     private NotificationManager? _notificationManager;
     private Screens? _screens;
 
-    /// <summary>Current instance, set by TrayIconService on init.</summary>
     public static NotificationDisplayService? Current { get; private set; }
 
     public void SetNotificationManager(NotificationManager manager)
@@ -46,12 +41,10 @@ public sealed class NotificationDisplayService
         _notificationManager = manager;
         Current = this;
 
-        // Pre-generate flash envelopes for configured sounds so the first flash reacts
         if (AppSettings.Instance.ScreenFlashEnabled)
             foreach (var alert in AppSettings.Instance.Alerts)
                 FlashSequenceLibrary.Instance.EnsureGenerated(alert.Sound);
 
-        // handle resolution/scaling changes
         if (_screens == null &&
             Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop &&
             desktop.MainWindow != null)
@@ -76,11 +69,6 @@ public sealed class NotificationDisplayService
             RefreshFlashPoolGeometry(_screens);
     }
 
-    /// <summary>
-    /// Full notification delivery pipeline: checks DND/fullscreen suppression,
-    /// shows visual notification, and plays sound.
-    /// Call this instead of ShowNotification for battery alert notifications.
-    /// </summary>
     public void DeliverNotification(NotificationMessageEventArgs notification)
     {
         if (!Dispatcher.UIThread.CheckAccess())
@@ -136,7 +124,6 @@ public sealed class NotificationDisplayService
             FlashSequenceLibrary.Instance.EnsureGenerated(alert?.Sound);
         }
 
-        // Notification card
         ShowCard(title, notification.Message, level, ColorToHex(color), dismissalTag, onClosed);
     }
 
@@ -171,13 +158,11 @@ public sealed class NotificationDisplayService
 
     private static Color DetermineColor(BatteryAlert? alert, int level)
     {
-        // Explicit user-configured flash color wins.
         if (alert?.FlashColor is { } hex && !string.IsNullOrEmpty(hex))
         {
             return Color.Parse(hex);
         }
 
-        // Auto: derive from the same tone that drives the message, so they always agree.
         return alert?.Tone switch
         {
             AlertTone.Full => AlertAccent.Green,
@@ -206,14 +191,14 @@ public sealed class NotificationDisplayService
             var screens = desktop.MainWindow?.Screens;
             if (screens == null) return;
 
-            _flashPoolTeardown?.Dispose();   // in active use again — cancel any pending idle teardown
+            _flashPoolTeardown?.Dispose();
             _flashPoolTeardown = null;
 
             EnsureFlashPool(screens);
             foreach (var overlay in _flashOverlays)
             {
-                overlay.Show();                                  // no-op if already shown; reuses the pooled window
-                overlay.Flash(color, durationMs, sequence);      // null sequence → default pulse
+                overlay.Show();
+                overlay.Flash(color, durationMs, sequence);
             }
         }
         catch (Exception ex)
@@ -222,10 +207,6 @@ public sealed class NotificationDisplayService
         }
     }
 
-    /// <summary>
-    /// Lazily (re)builds the flash overlay pool to match the current screen layout. Overlays are
-    /// created once and kept for reuse; they're only recreated when screens change.
-    /// </summary>
     private void EnsureFlashPool(Screens screens)
     {
         var all = screens.All;
@@ -319,9 +300,6 @@ public sealed class NotificationDisplayService
         }
     }
 
-    /// <summary>
-    /// Dismisses a single notification card and stops all associated effects (sound + flash).
-    /// </summary>
     private void DismissNotification(NotificationCard card, string? dismissalTag = null, bool userInitiated = false)
     {
         if (!Dispatcher.UIThread.CheckAccess())

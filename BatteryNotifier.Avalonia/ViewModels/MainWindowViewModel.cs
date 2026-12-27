@@ -61,9 +61,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         RefreshBatteryStatus();
     }
     
-    /// <summary>
-    /// Controls whether UI updates are processed or deferred.
-    /// </summary>
     public void OnWindowVisibilityChanged(bool isVisible)
     {
         _isWindowVisible = isVisible;
@@ -125,7 +122,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
-    /// <summary>Real estimate when available, otherwise a playful placeholder phrase.</summary>
     private void RefreshTimeRemainingPhrase()
     {
         var store = BatteryManagerStore.Instance;
@@ -136,7 +132,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void OnBatteryStatusChanged(object? sender, EventArgs e)
     {
-        // A hidden window refreshes when it is next shown.
         if (_isWindowVisible)
             Dispatcher.UIThread.Post(RefreshBatteryStatus);
     }
@@ -166,8 +161,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
         StatusLine = BatteryStatusText.BuildStatusLine(store);
     }
-
-    // ── Properties ───────────────────────────────────────────────
 
     public double BatteryPercentage
     {
@@ -199,7 +192,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         set => this.RaiseAndSetIfChanged(ref field, value);
     } = string.Empty;
 
-    /// <summary>Pause durations offered on the home screen (shared with the tray menu).</summary>
     public static IReadOnlyList<PauseOption> PauseOptions => NotificationPauseOptions.All;
 
     public ReactiveCommand<TimeSpan?, Unit> PauseNotificationsCommand { get; } =
@@ -212,8 +204,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     public ReactiveCommand<Unit, Unit> OpenPauseSheetCommand { get; }
-
-    // ── Health Dashboard ────────────────────────────────────────
 
     public HealthDashboardViewModel HealthDashboard { get; } = new();
 
@@ -271,8 +261,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     public static string Version => Constants.ApplicationVersion;
 
-    // ── DND status ───────────────────────────────────────────────
-
     public bool IsDndActive
     {
         get;
@@ -291,10 +279,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
-    /// <summary>Show pause banner only when paused AND DND is not active (DND already covers it).</summary>
     public bool ShowPausedBanner => IsNotificationsPaused && !IsDndActive;
 
-    /// <summary>Banner text with a live countdown of the remaining pause time.</summary>
     public static string PausedBannerText
     {
         get
@@ -324,8 +310,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     private IDisposable? _pauseCountdown;
 
-    /// <summary>Ticks the banner countdown once a second, but only while the window is visible and
-    /// a timed pause is active. Starts/stops itself as those conditions change.</summary>
     private void UpdatePauseCountdown()
     {
         var svc = NotificationService.Instance;
@@ -385,12 +369,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         _dndCts = null;
     }
 
-    // On macOS a check is a few in-process calls. On Linux it runs external tools.
     private static readonly TimeSpan DndCheckInterval = TimeSpan.FromSeconds(OperatingSystem.IsMacOS() ? 2 : 5);
 
-    /// <summary>
-    /// Tracks DND/fullscreen suppression off the UI thread while the window is visible.
-    /// </summary>
     private async Task RunDndMonitorAsync(CancellationToken ct)
     {
         try
@@ -405,7 +385,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         }
         catch (OperationCanceledException)
         {
-            // Window was hidden — expected
         }
     }
 
@@ -423,7 +402,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         get;
         set => this.RaiseAndSetIfChanged(ref field, value);
     } = string.Empty;
-    
     
     private readonly InlineNotificationManager _inlineNotifications = InlineNotificationManager.Instance;
 
@@ -453,8 +431,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             this.RaisePropertyChanged(nameof(IsInlineError));
         });
     }
-
-    // ── Commands ─────────────────────────────────────────────────
 
     private static void ExitApplication()
     {
@@ -508,14 +484,11 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
-
-
     private void NavigateToSettings()
     {
         CurrentView = new SettingsViewModel(NavigateToMain);
     }
 
-    /// <summary>Raised to request settings close animation before CurrentView is cleared.</summary>
     public event Action? SettingsCloseRequested;
 
     private async void NavigateToMain()

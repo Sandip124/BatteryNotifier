@@ -5,12 +5,6 @@ using Avalonia.Media;
 
 namespace BatteryNotifier.Avalonia.Controls;
 
-/// <summary>
-/// Renders an edge glow — four gradient bands fading inward from the (square) screen edges, with
-/// the four corners drawn as radial gradients so the glow's <b>inner</b> edge is rounded while the
-/// outer edge stays flush to the rectangular screen. Corners blend seamlessly with the straight
-/// bands (matching alpha along the shared boundaries). Used by ScreenFlashOverlay.
-/// </summary>
 public class EdgeGlowRenderer : Control
 {
     private Color _color;
@@ -19,7 +13,6 @@ public class EdgeGlowRenderer : Control
     public double GlowOpacity { get; private set; }
     public double GlowThickness { get; private set; }
 
-    // The brushes depend only on the color: their geometry is relative to each drawn rectangle.
     public Color GlowColor
     {
         get => _color;
@@ -31,10 +24,8 @@ public class EdgeGlowRenderer : Control
         }
     }
 
-    /// <summary>
-    /// Redraws the glow. The opacity goes into the brushes because Control.Opacity makes the
-    /// renderer draw the whole screen into a second buffer first.
-    /// </summary>
+    // Avalonia: Control.Opacity draws the whole screen into a second buffer on each frame, so set it on the
+    // brushes.
     public void Draw(double opacity, double thickness)
     {
         GlowOpacity = opacity;
@@ -54,7 +45,6 @@ public class EdgeGlowRenderer : Control
         if (t <= 0 || GlowOpacity <= 0 || _brushes is not [var top, var bottom, var left, var right,
                 var cornerTL, var cornerTR, var cornerBL, var cornerBR]) return;
 
-        // Straight bands over the middle spans (corners are drawn separately).
         if (w - 2 * t > 0)
         {
             context.DrawRectangle(top, null, new Rect(t, 0, w - 2 * t, t));
@@ -66,9 +56,6 @@ public class EdgeGlowRenderer : Control
             context.DrawRectangle(right, null, new Rect(w - t, t, t, h - 2 * t));
         }
 
-        // Rounded inner corners: a radial gradient centred at each inner corner (opaque at radius
-        // t → clear at the centre). The arc of radius t forms the rounded inner edge; the region
-        // beyond it (toward the square outer corner) stays fully opaque.
         context.DrawRectangle(cornerTL, null, new Rect(0, 0, t, t));
         context.DrawRectangle(cornerTR, null, new Rect(w - t, 0, t, t));
         context.DrawRectangle(cornerBL, null, new Rect(0, h - t, t, t));

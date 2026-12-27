@@ -4,27 +4,19 @@ namespace BatteryNotifier.Core.Logger;
 
 public static class BatteryNotifierAppLogger
 {
-    // Cache loggers for better performance
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ILogger> _loggers = new();
 
-    /// <summary>
-    /// Get a logger for a specific class/context
-    /// </summary>
     public static ILogger ForContext<T>()
     {
         var typeName = typeof(T).Name;
         return _loggers.GetOrAdd(typeName, static _ => Log.ForContext<T>());
     }
 
-    /// <summary>
-    /// Get a logger for a specific context name
-    /// </summary>
     public static ILogger ForContext(string contextName)
     {
         return _loggers.GetOrAdd(contextName, static name => Log.ForContext("SourceContext", name));
     }
 
-    // Convenience methods for quick logging
     public static void Debug(string message) => Log.Debug(message);
     public static void Debug(string template, params object[] args) => Log.Debug(template, args);
         
@@ -42,7 +34,6 @@ public static class BatteryNotifierAppLogger
     public static void Fatal(Exception ex, string message) => Log.Fatal(ex, message);
     public static void Fatal(Exception ex, string template, params object[] args) => Log.Fatal(ex, template, args);
 
-    // Application lifecycle logging
     public static void LogStartup() => Log.Information("=== APPLICATION STARTUP ===");
     public static void LogShutdown() => Log.Information("=== APPLICATION SHUTDOWN ===");
 }

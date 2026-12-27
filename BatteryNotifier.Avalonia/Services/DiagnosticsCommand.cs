@@ -10,13 +10,8 @@ using BatteryNotifier.Core.Logger;
 
 namespace BatteryNotifier.Avalonia.Services;
 
-/// <summary>
-/// On-demand diagnostics: writes a fresh report reflecting the current state (clamshell, DND,
-/// settings, displays)
-/// </summary>
 public static class DiagnosticsCommand
 {
-    /// <summary>Builds the display list from a window's screens</summary>
     public static IReadOnlyList<DisplayInfo>? DisplaysFrom(Window? window)
     {
         var screens = window?.Screens?.All;
@@ -27,7 +22,6 @@ public static class DiagnosticsCommand
             .ToList();
     }
 
-    /// <summary>Regenerates the report with live state + displays, then opens the Logs folder.</summary>
     public static void Generate()
     {
         try

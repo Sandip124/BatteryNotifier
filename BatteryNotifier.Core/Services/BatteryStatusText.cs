@@ -3,13 +3,8 @@ using BatteryNotifier.Core.Utils;
 
 namespace BatteryNotifier.Core.Services;
 
-/// <summary>
-/// Builds the main window's contextual battery status line and time-remaining text.
-/// Keeps the copy and level thresholds out of the view model.
-/// </summary>
 public static class BatteryStatusText
 {
-    // Charge-level thresholds (%) that switch the status-line copy.
     private const int UnplugPct = 80;
     private const int HighChargePct = 70;
     private const int MidChargePct = 50;
@@ -17,10 +12,6 @@ public static class BatteryStatusText
     private const int LowPct = 20;
     private const int HalfPct = 50;
 
-    /// <summary>
-    /// One contextual line combining status, time, and a charge tip.
-    /// e.g. "1h 23m to full · Unplug at 80%" / "2h 15m remaining" / "Unplug now — extend battery lifespan".
-    /// </summary>
     public static string BuildStatusLine(BatteryManagerStore store) 
     {
         if (store.HasNoBattery || store.IsUnknown) return string.Empty;
@@ -33,7 +24,6 @@ public static class BatteryStatusText
             : DischargingStatusLine(pct, time);
     }
 
-    /// <summary>Short status label, e.g. "Charging" / "Plugged In" / "Discharging".</summary>
     public static string StatusLabel(BatteryManagerStore store) =>
         store.HasNoBattery ? "No Battery"
         : store.IsUnknown ? "Unknown"
@@ -41,7 +31,6 @@ public static class BatteryStatusText
         : store.IsPluggedIn ? "Plugged In"
         : "Discharging";
 
-    /// <summary>Longer time-remaining phrase for the dedicated time label.</summary>
     public static string FormatTimeRemaining(BatteryManagerStore store)
     {
         var timeStr = TimeFormat.HoursMinutes(store.BatteryLifeRemainingInSeconds);
