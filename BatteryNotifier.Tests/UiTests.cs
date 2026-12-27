@@ -110,6 +110,7 @@ public class UiTests
                     if (ui.ViewModel.CurrentView is { } settings) seen = [.. settings.Alerts.Select(alert => alert.Label)];
                 }
                 await UiDriver.Settle();
+                for (var tries = 0; tries < 100 && Unsaved(seen) is not null; tries++) await UiDriver.Wait(50);
                 problem = Problem(ui, seen);
             }).GetAwaiter().GetResult();
             Assert.True(problem is null, problem);
@@ -154,13 +155,19 @@ public class UiTests
         if (showsSettings && !ui.All<SettingsView>().Any()) return "the settings panel is empty";
         if (!showsSettings && !ui.Click(ui.ButtonFor(ui.ViewModel.NavigateToSettingsCommand))) return "the settings button is covered";
 
+        if (Unsaved(seen) is { } unsaved) return unsaved;
+        return AppSettings.Instance.Alerts.Count is var count and (< 2 or > 5) ? $"{count} alerts" : null;
+    }
+
+    private static string? Unsaved(string[] seen)
+    {
         var inMemory = AppSettings.Instance;
         var onDisk = UiDriver.SettingsOnDisk();
         if (onDisk.AlertVolume != inMemory.AlertVolume) return "the volume was not saved";
         if (onDisk.ThemeMode != inMemory.ThemeMode) return "the theme was not saved";
-        if (!onDisk.Alerts.Select(alert => alert.Label).SequenceEqual(seen))
-            return $"saved alerts: {string.Join(", ", onDisk.Alerts.Select(alert => alert.Label))}, on screen: {string.Join(", ", seen)}";
-        return inMemory.Alerts.Count is < 2 or > 5 ? $"{inMemory.Alerts.Count} alerts" : null;
+        return onDisk.Alerts.Select(alert => alert.Label).SequenceEqual(seen)
+            ? null
+            : $"saved alerts: {string.Join(", ", onDisk.Alerts.Select(alert => alert.Label))}, on screen: {string.Join(", ", seen)}";
     }
 
     private static async Task Do(UiDriver ui, Action action)
