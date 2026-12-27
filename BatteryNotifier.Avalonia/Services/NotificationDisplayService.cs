@@ -78,7 +78,7 @@ public sealed class NotificationDisplayService
 
     /// <summary>
     /// Full notification delivery pipeline: checks DND/fullscreen suppression,
-    /// manages efficiency mode, shows visual notification, and plays sound.
+    /// shows visual notification, and plays sound.
     /// Call this instead of ShowNotification for battery alert notifications.
     /// </summary>
     public void DeliverNotification(NotificationMessageEventArgs notification)
@@ -101,8 +101,6 @@ public sealed class NotificationDisplayService
                 suppression.IsDoNotDisturb, suppression.IsFullscreen);
             return;
         }
-
-        EfficiencyModeService.Instance.AcquireNormalMode();
 
         var alert = !string.IsNullOrEmpty(notification.Tag)
             ? AppSettings.Instance.Alerts.Find(a => a.Id == notification.Tag)
@@ -310,6 +308,7 @@ public sealed class NotificationDisplayService
                 card.Closed += (_, _) => onClosed();
 
             _card = card;
+            EfficiencyModeService.SetNotificationVisible(true);
             card.SetAnchor(AppSettings.Instance.NotificationPosition);
             PositionCard();
             card.Show();
@@ -334,14 +333,9 @@ public sealed class NotificationDisplayService
         if (!string.IsNullOrEmpty(dismissalTag))
             AlertEvaluationService.Instance.RecordDismissal(dismissalTag, userInitiated);
 
-        if (_card == card) _card = null;
-        card.Close();
-
+        if (_card == card) CloseCard();
         _notificationManager?.StopSound();
-
         ClearOverlays();
-
-        EfficiencyModeService.Instance.ReleaseNormalMode();
     }
 
     private void CloseCard()
@@ -350,7 +344,7 @@ public sealed class NotificationDisplayService
 
         _card = null;
         card.Close();
-        EfficiencyModeService.Instance.ReleaseNormalMode();
+        EfficiencyModeService.SetNotificationVisible(false);
     }
 
     public void DismissAll()

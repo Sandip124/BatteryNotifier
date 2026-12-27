@@ -402,7 +402,7 @@ internal sealed class TrayIconService : IDisposable
         if (desktop.MainWindow is not MainWindow mainWindow)
             return;
 
-        EfficiencyModeService.Instance.DisableEfficiency();
+        EfficiencyModeService.SetWindowVisible(true);
 
         // Guard against the activation settle immediately re-hiding the window. Set *before*
         // Show(), because on X11 the map can raise Deactivated before this call would return.

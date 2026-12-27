@@ -353,7 +353,7 @@ public partial class MainWindow : Window
             Hide();
         }
 
-        EfficiencyModeService.Instance.EnableEfficiency();
+        EfficiencyModeService.SetWindowVisible(false);
     }
 
     protected override void OnClosed(EventArgs e)

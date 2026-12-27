@@ -101,7 +101,6 @@ public class App : Application
             {
                 (desktop.MainWindow?.DataContext as IDisposable)?.Dispose();
                 _trayIconService?.Dispose();
-                EfficiencyModeService.Instance.Dispose();
                 settings.Save();
             };
         }
@@ -115,7 +114,7 @@ public class App : Application
 
         _trayIconService = new TrayIconService();
         _trayIconService.Initialize();
-        EfficiencyModeService.Instance.EnableEfficiency();
+        EfficiencyModeService.SetWindowVisible(false);
 
         // Screens belong to the UI thread; the rest of the report runs external tools.
         var displays = DiagnosticsCommand.DisplaysFrom(mainWindow);

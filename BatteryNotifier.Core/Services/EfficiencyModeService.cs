@@ -5,110 +5,48 @@ using Serilog;
 namespace BatteryNotifier.Core.Services;
 
 /// <summary>
-/// Manages OS-level power efficiency hints for the app.
-/// - Windows: EcoQoS via SetProcessInformation (efficiency cores + lower frequency)
-/// - macOS: App Nap prevention via NSProcessInfo activity assertion (keeps timers on time)
-/// - Linux: nice value for CPU scheduling priority
-///
-/// Enable when the window is hidden (tray-only). Disable when visible or during notifications.
+/// Asks the OS to run the app at low priority while it only sits in the tray: EcoQoS on Windows,
+/// a nice value on Linux. macOS needs no request, App Nap does this by itself.
 /// </summary>
-public sealed class EfficiencyModeService : IDisposable
+public static class EfficiencyModeService
 {
-    private static readonly Lazy<EfficiencyModeService> _instance = new(() => new EfficiencyModeService());
-    public static EfficiencyModeService Instance => _instance.Value;
-
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("EfficiencyModeService");
 
-    private readonly object _lock = new();
-    private bool _disposed;
-    private bool _isEfficient;
+    private static readonly Lock Gate = new();
+    private static bool _windowVisible = true;
+    private static bool _notificationVisible;
+    private static bool _isEfficient;
 
-    /// <summary>Number of active "normal mode" requests. Efficiency mode only activates when zero.</summary>
-    private int _normalModeRefCount;
-
-    // macOS: retained activity assertion — prevents App Nap from throttling timers.
-    // Must be prevented from GC via CFRetain (raw IntPtr is not tracked by .NET GC).
-    private IntPtr _macActivityAssertion = IntPtr.Zero;
-
-    private EfficiencyModeService()
+    public static void SetWindowVisible(bool visible)
     {
-        // macOS: immediately claim an activity assertion to prevent App Nap
-        // from throttling our 1s battery polling timer. Held for app lifetime.
-        if (OperatingSystem.IsMacOS())
-            AcquireMacActivityAssertion();
-    }
-
-    /// <summary>
-    /// Enter efficiency mode (window hidden, idle). On Windows, hints the OS
-    /// to schedule on efficiency cores at lower frequency.
-    /// </summary>
-    public void EnableEfficiency()
-    {
-        lock (_lock)
+        lock (Gate)
         {
-            if (_disposed || _isEfficient) return;
-            if (_normalModeRefCount > 0) return;
-            _isEfficient = true;
-
-            ApplyPlatformEfficiency(true);
-        }
-
-        Logger.Debug("Efficiency mode enabled");
-    }
-
-    /// <summary>
-    /// Exit efficiency mode (window visible, notification active).
-    /// </summary>
-    public void DisableEfficiency()
-    {
-        lock (_lock)
-        {
-            if (_disposed || !_isEfficient) return;
-            _isEfficient = false;
-
-            ApplyPlatformEfficiency(false);
-        }
-
-        Logger.Debug("Efficiency mode disabled");
-    }
-
-    /// <summary>
-    /// Acquire a "normal mode" hold. Efficiency mode won't activate while any holds exist.
-    /// Call <see cref="ReleaseNormalMode"/> when done. Use for notifications, sound playback, etc.
-    /// </summary>
-    public void AcquireNormalMode()
-    {
-        lock (_lock)
-        {
-            _normalModeRefCount++;
-            if (_isEfficient)
-            {
-                _isEfficient = false;
-                ApplyPlatformEfficiency(false);
-            }
+            _windowVisible = visible;
+            Update();
         }
     }
 
-    /// <summary>
-    /// Release a "normal mode" hold. When all holds are released, efficiency mode
-    /// can be re-enabled by calling <see cref="EnableEfficiency"/>.
-    /// </summary>
-    public void ReleaseNormalMode()
+    public static void SetNotificationVisible(bool visible)
     {
-        lock (_lock)
+        lock (Gate)
         {
-            if (_normalModeRefCount > 0)
-                _normalModeRefCount--;
+            _notificationVisible = visible;
+            Update();
         }
     }
 
-    /// <summary>Must be called inside _lock.</summary>
-    private static void ApplyPlatformEfficiency(bool enable)
+    private static void Update()
     {
+        var efficient = !_windowVisible && !_notificationVisible;
+        if (efficient == _isEfficient) return;
+        _isEfficient = efficient;
+
         if (OperatingSystem.IsWindows())
-            SetWindowsEcoQoS(enable);
+            SetWindowsEcoQoS(efficient);
         else if (OperatingSystem.IsLinux())
-            SetLinuxNice(enable);
+            SetLinuxNice(efficient);
+
+        Logger.Debug("Efficiency mode: {Enabled}", efficient);
     }
 
     // ── Windows: EcoQoS via SetProcessInformation ──
@@ -159,100 +97,9 @@ public sealed class EfficiencyModeService : IDisposable
 #endif
     }
 
-    // ── macOS: App Nap prevention via NSProcessInfo activity assertion ──
-
-    [DllImport("/usr/lib/libobjc.dylib")]
-    private static extern IntPtr objc_getClass(string className);
-
-    [DllImport("/usr/lib/libobjc.dylib")]
-    private static extern IntPtr sel_registerName(string selector);
-
-    [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
-    private static extern IntPtr objc_msgSend(IntPtr receiver, IntPtr selector);
-
-    [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
-    private static extern IntPtr objc_msgSend_ulong_IntPtr(
-        IntPtr receiver, IntPtr selector, ulong options, IntPtr reason);
-
-    [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
-    private static extern void objc_msgSend_IntPtr(IntPtr receiver, IntPtr selector, IntPtr arg);
-
-    // CFRetain/CFRelease to prevent ObjC object from being collected
-    [DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
-    private static extern IntPtr CFRetain(IntPtr cf);
-
-    [DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
-    private static extern void CFRelease(IntPtr cf);
-
-    [DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
-    private static extern IntPtr CFStringCreateWithCString(IntPtr allocator, string cStr, uint encoding);
-
-    private const uint kCFStringEncodingUTF8 = 0x08000100;
-
-    // NSActivityUserInitiatedAllowingIdleSystemSleep = 0x00EFFFFF
-    // Prevents App Nap timer throttling while allowing system sleep
-    private const ulong NSActivityUserInitiatedAllowingIdleSystemSleep = 0x00EFFFFF;
-
-    private void AcquireMacActivityAssertion()
-    {
-        try
-        {
-            var nsProcessInfoClass = objc_getClass("NSProcessInfo");
-            var processInfo = objc_msgSend(nsProcessInfoClass, sel_registerName("processInfo"));
-            if (processInfo == IntPtr.Zero) return;
-
-            var reason = CFStringCreateWithCString(IntPtr.Zero,
-                "Battery monitoring requires timely timer firing", kCFStringEncodingUTF8);
-            if (reason == IntPtr.Zero) return;
-
-            var activity = objc_msgSend_ulong_IntPtr(processInfo,
-                sel_registerName("beginActivityWithOptions:reason:"),
-                NSActivityUserInitiatedAllowingIdleSystemSleep, reason);
-
-            if (activity != IntPtr.Zero)
-            {
-                // CFRetain prevents the ObjC runtime from releasing the activity object.
-                // Without this, ARC/autorelease pool could release it and App Nap resumes.
-                CFRetain(activity);
-                _macActivityAssertion = activity;
-                Logger.Debug("macOS App Nap prevention assertion acquired");
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug(ex, "Failed to acquire macOS activity assertion");
-        }
-    }
-
-    private void ReleaseMacActivityAssertion()
-    {
-        lock (_lock)
-        {
-            if (_macActivityAssertion == IntPtr.Zero) return;
-            var assertion = _macActivityAssertion;
-            _macActivityAssertion = IntPtr.Zero;
-
-            try
-            {
-                var nsProcessInfoClass = objc_getClass("NSProcessInfo");
-                var processInfo = objc_msgSend(nsProcessInfoClass, sel_registerName("processInfo"));
-                if (processInfo != IntPtr.Zero)
-                    objc_msgSend_IntPtr(processInfo, sel_registerName("endActivity:"), assertion);
-
-                CFRelease(assertion);
-                Logger.Debug("macOS App Nap prevention assertion released");
-            }
-            catch (Exception ex)
-            {
-                Logger.Debug(ex, "Failed to release macOS activity assertion");
-            }
-        }
-    }
-
     // ── Linux: nice (CPU scheduling priority) ──
     // Unprivileged users can increase nice (lower priority) but cannot decrease it back.
     // We only increase nice when entering efficiency mode and accept it's one-way.
-    // On dispose, we don't attempt to reset (would fail without CAP_SYS_NICE).
 
     [DllImport("libc", EntryPoint = "setpriority")]
     private static extern int setpriority(int which, int who, int prio);
@@ -274,20 +121,5 @@ public sealed class EfficiencyModeService : IDisposable
         {
             Logger.Warning(ex, "Failed to set Linux nice value");
         }
-    }
-
-    public void Dispose()
-    {
-        lock (_lock)
-        {
-            if (_disposed) return;
-            _disposed = true;
-        }
-
-        if (_isEfficient && OperatingSystem.IsWindows())
-            SetWindowsEcoQoS(false);
-
-        if (OperatingSystem.IsMacOS())
-            ReleaseMacActivityAssertion();
     }
 }
