@@ -151,6 +151,23 @@ public sealed class AlertEvaluationService
         }
     }
 
+    public void StayQuietAfterPowerChange(
+        IReadOnlyList<BatteryAlert> alerts,
+        int currentLevel,
+        BatteryPowerLineStatus powerStatus)
+    {
+        lock (_lock)
+        {
+            foreach (var alert in alerts.Where(a => a.IsEnabled && IsInsideAlertRange(a, currentLevel, powerStatus)))
+            {
+                var state = GetState(alert.Id);
+                if (!state.WasInside) state.FireCount = 0;
+                state.WasInside = true;
+                state.ClosedAt = Clock();
+            }
+        }
+    }
+
     private static bool IsInsideAlertRange(
         BatteryAlert alert,
         int currentLevel,

@@ -208,13 +208,13 @@ public sealed class AlertRowViewModel : ReactiveObject, IDisposable
     {
         get;
         private set => this.RaiseAndSetIfChanged(ref field, value);
-    } = "Default (none)";
+    } = SoundPickerItem.NoSound;
 
     private void UpdateSoundDisplayName()
     {
         var sound = _alert.Sound;
         if (string.IsNullOrEmpty(sound))
-            SoundDisplayName = "Default (none)";
+            SoundDisplayName = SoundPickerItem.NoSound;
         else if (BuiltInSounds.IsBuiltIn(sound))
             SoundDisplayName = BuiltInSounds.GetName(sound) ?? "Unknown";
         else if (CustomSoundsLibrary.IsCustom(sound))

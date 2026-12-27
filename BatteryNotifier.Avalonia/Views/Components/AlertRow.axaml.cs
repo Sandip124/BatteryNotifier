@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -83,88 +84,73 @@ public partial class AlertRow : UserControl
         _interactionHandler = null;
 
         if (DataContext is AlertRowViewModel vm)
-        {
             _interactionHandler = vm.OpenSoundPickerInteraction.RegisterHandler(async ctx =>
-            {
-                var topLevel = TopLevel.GetTopLevel(this);
-                if (topLevel is not Window ownerWindow)
-                {
-                    ctx.SetOutput(null);
-                    return;
-                }
+                ctx.SetOutput(TopLevel.GetTopLevel(this) is Window owner
+                    ? await PickSoundAsync(owner, ctx.Input.SettingsValue, ctx.Input.Title).ConfigureAwait(true)
+                    : null));
+    }
 
-                var rootPanel = FindRootPanel(ownerWindow);
-                Border? backdrop = null;
-                var backdropDismissed = false;
-
-                if (rootPanel != null)
-                {
-                    backdrop = new Border
-                    {
-                        Background = new SolidColorBrush(Color.FromArgb(160, 0, 0, 0)),
-                        IsHitTestVisible = false,
-                        Margin = new Thickness(-4),
-                        ZIndex = 100
-                    };
-                    rootPanel.Children.Add(backdrop);
-                }
-
-                void DismissBackdrop()
-                {
-                    if (backdropDismissed || rootPanel == null || backdrop == null) return;
-                    backdropDismissed = true;
-
-                    var fading = backdrop;
-                    var host = rootPanel;
-                    fading.Transitions =
-                    [
-                        new DoubleTransition
-                        {
-                            Property = OpacityProperty,
-                            Duration = BackdropFadeDuration,
-                            Easing = new CubicEaseOut()
-                        }
-                    ];
-                    fading.Opacity = 0;
-                    DispatcherTimer.RunOnce(() => host.Children.Remove(fading), BackdropFadeDuration);
-                }
-
-                try
-                {
-                    var (settingsValue, title) = ctx.Input;
-                    var pickerVm = new SoundPickerViewModel(settingsValue, title);
-                    var pickerWindow = new SoundPickerWindow
-                    {
-                        DataContext = pickerVm
-                    };
-
-                    if (ownerWindow is MainWindow mainBeforeShow)
-                        mainBeforeShow.NotifyShown();
-
-                    pickerWindow.Closing += (_, _) => DismissBackdrop();
-
-                    var result = await pickerWindow.ShowLightDismiss(ownerWindow).ConfigureAwait(true);
-                    ctx.SetOutput(result);
-                }
-                finally
-                {
-                    DismissBackdrop();
-
-                    if (ownerWindow is MainWindow main)
-                    {
-                        main.NotifyShown();
-
-                        DispatcherTimer.RunOnce(() =>
-                        {
-                            if (!main.IsActive && AppFocusTracker.IsApplicationFocused() == true)
-                                main.Activate();
-
-                            main.ScheduleAutoHideCheck();
-                        }, TimeSpan.FromMilliseconds(50));
-                    }
-                }
-            });
+    private static async Task<SoundPickerItem?> PickSoundAsync(Window owner, string? settingsValue, string title)
+    {
+        var dismissBackdrop = ShowBackdrop(owner);
+        try
+        {
+            var picker = new SoundPickerWindow { DataContext = new SoundPickerViewModel(settingsValue, title) };
+            (owner as MainWindow)?.NotifyShown();
+            picker.Closing += (_, _) => dismissBackdrop();
+            return await picker.ShowLightDismiss(owner).ConfigureAwait(true);
         }
+        finally
+        {
+            dismissBackdrop();
+            if (owner is MainWindow main) ReturnFocusTo(main);
+        }
+    }
+
+    private static Action ShowBackdrop(Window owner)
+    {
+        if (FindRootPanel(owner) is not { } host) return () => { };
+
+        var backdrop = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(160, 0, 0, 0)),
+            IsHitTestVisible = false,
+            Margin = new Thickness(-4),
+            ZIndex = 100
+        };
+        host.Children.Add(backdrop);
+
+        var dismissed = false;
+        return () =>
+        {
+            if (dismissed) return;
+            dismissed = true;
+
+            backdrop.Transitions =
+            [
+                new DoubleTransition
+                {
+                    Property = OpacityProperty,
+                    Duration = BackdropFadeDuration,
+                    Easing = new CubicEaseOut()
+                }
+            ];
+            backdrop.Opacity = 0;
+            DispatcherTimer.RunOnce(() => host.Children.Remove(backdrop), BackdropFadeDuration);
+        };
+    }
+
+    private static void ReturnFocusTo(MainWindow main)
+    {
+        main.NotifyShown();
+
+        DispatcherTimer.RunOnce(() =>
+        {
+            if (!main.IsActive && AppFocusTracker.IsApplicationFocused() == true)
+                main.Activate();
+
+            main.ScheduleAutoHideCheck();
+        }, TimeSpan.FromMilliseconds(50));
     }
 
     private static Panel? FindRootPanel(Window window)

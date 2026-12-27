@@ -48,16 +48,7 @@ public class App : Application
                 DataContext = new MainWindowViewModel(),
             };
 
-            try
-            {
-                using var iconStream = AssetLoader.Open(
-                    AssetUris.Logo48);
-                mainWindow.Icon = new WindowIcon(iconStream);
-            }
-            catch (Exception ex)
-            {
-                Log.Warning(ex, "Could not load the window icon");
-            }
+            LoadIcon(mainWindow);
 
             mainWindow.Closing += (_, args) =>
             {
@@ -98,6 +89,19 @@ public class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static void LoadIcon(MainWindow mainWindow)
+    {
+        try
+        {
+            using var iconStream = AssetLoader.Open(AssetUris.Logo48);
+            mainWindow.Icon = new WindowIcon(iconStream);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Could not load the window icon");
+        }
     }
 
     private void StartInTray(MainWindow mainWindow)

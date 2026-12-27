@@ -133,8 +133,7 @@ public sealed class SoundPickerViewModel : ReactiveObject, IDisposable
     private void MarkCurrent()
     {
         foreach (var item in _allGroups.SelectMany(g => g.Items))
-            item.IsCurrent = !string.IsNullOrEmpty(_currentSettingsValue)
-                && string.Equals(item.SettingsValue, _currentSettingsValue, StringComparison.Ordinal);
+            item.IsCurrent = string.Equals(item.SettingsValue ?? "", _currentSettingsValue ?? "", StringComparison.Ordinal);
     }
 
     private void ApplyFilter(string? search)
@@ -217,6 +216,7 @@ public sealed class SoundPickerViewModel : ReactiveObject, IDisposable
     {
         var groups = new List<SoundPickerGroup>
         {
+            new("Silent", [new(SoundPickerItem.NoSound, null)]),
             new("Full Battery — Calm",
             [
                 new("Zen", BuiltInSounds.ToSettingsValue("Zen")),
@@ -279,11 +279,14 @@ public sealed class SoundPickerGroup(string title, List<SoundPickerItem> items)
 
 public sealed class SoundPickerItem : ReactiveObject
 {
+    public const string NoSound = "No sound";
+
     public string Name { get; }
     public string? SettingsValue { get; }
     public bool IsCustomLibraryItem { get; init; }
 
     public string DisplayName => Name;
+    public bool HasSound => SettingsValue != null;
 
     public bool IsPlaying
     {

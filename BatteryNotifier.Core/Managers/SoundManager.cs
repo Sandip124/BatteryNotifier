@@ -60,7 +60,7 @@ namespace BatteryNotifier.Core.Managers
                 if (!ValidateSoundFile(resolvedPath)) return;
 
                 await PlayAfterCurrentStopsAsync(
-                    token => PlaySound(resolvedPath, loop, durationMs, volumePercent, token, FireStarted), cancellation).ConfigureAwait(false);
+                    token => PlaySound(new Playback(resolvedPath, loop, durationMs, volumePercent, FireStarted), token), cancellation).ConfigureAwait(false);
             }
             catch (OperationCanceledException ex)
             {
@@ -139,46 +139,47 @@ namespace BatteryNotifier.Core.Managers
             return true;
         }
 
-        private void PlaySound(string source, bool loop, int durationMs, int volumePercent, CancellationToken token, Action onStarted)
+        private sealed record Playback(string Source, bool Loop, int DurationMs, int VolumePercent, Action OnStarted);
+
+        private void PlaySound(Playback sound, CancellationToken token)
         {
             _logger.Information(
                 "PlaySound: source={Source} loop={Loop} durMs={Dur} vol={Vol} os=[mac={Mac} win={Win} linux={Linux}] windowsAudioCompiled={WinAudio}",
-                source, loop, durationMs, volumePercent,
+                sound.Source, sound.Loop, sound.DurationMs, sound.VolumePercent,
                 OperatingSystem.IsMacOS(), OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), WindowsAudioCompiled);
 
             if (OperatingSystem.IsMacOS())
-                PlayWithSubprocess("afplay", null, source, loop, durationMs, volumePercent, token, onStarted);
+                PlayWithSubprocess("afplay", null, sound, token);
 #if WINDOWS
             else if (OperatingSystem.IsWindows())
-                PlayWithNAudio(source, loop, durationMs, volumePercent, token, onStarted);
+                PlayWithNAudio(sound, token);
 #else
             else if (OperatingSystem.IsLinux())
-                PlayOnLinux(source, loop, durationMs, volumePercent, token, onStarted);
+                PlayOnLinux(sound, token);
 #endif
             else
             {
                 _logger.Warning("Unsupported platform for sound playback");
-                onStarted();
+                sound.OnStarted();
             }
         }
 
-        private void PlayWithSubprocess(string command, string[]? extraArgs, string source,
-            bool loop, int durationMs, int volumePercent, CancellationToken token, Action onStarted)
+        private void PlayWithSubprocess(string command, string[]? extraArgs, Playback sound, CancellationToken token)
         {
-            var deadline = DateTime.UtcNow.AddMilliseconds(durationMs);
+            var deadline = DateTime.UtcNow.AddMilliseconds(sound.DurationMs);
             var firstAttempt = true;
 
             do
             {
                 token.ThrowIfCancellationRequested();
 
-                var startedSignal = firstAttempt ? onStarted : null;
+                var startedSignal = firstAttempt ? sound.OnStarted : null;
                 firstAttempt = false;
 
-                if (!RunSubprocessOnce(command, extraArgs, source, volumePercent, deadline, token, startedSignal))
+                if (!RunSubprocessOnce(command, extraArgs, sound.Source, sound.VolumePercent, deadline, token, startedSignal))
                     return;
 
-            } while (loop && !token.IsCancellationRequested && DateTime.UtcNow < deadline);
+            } while (sound.Loop && !token.IsCancellationRequested && DateTime.UtcNow < deadline);
         }
 
         private bool RunSubprocessOnce(string command, string[]? extraArgs, string source,
@@ -271,13 +272,13 @@ namespace BatteryNotifier.Core.Managers
         [SuppressMessage("Usage", "CA2213", Justification = "PlayWithNAudio creates and disposes it.")]
         private WaveOutEvent? _naudioDevice;
 
-        private void PlayWithNAudio(string source, bool loop, int durationMs, int volumePercent, CancellationToken token, Action onStarted)
+        private void PlayWithNAudio(Playback sound, CancellationToken token)
         {
-            using var reader = CreateReaderStream(source);
-            using var device = new WaveOutEvent { Volume = volumePercent / 100f };
+            using var reader = CreateReaderStream(sound.Source);
+            using var device = new WaveOutEvent { Volume = sound.VolumePercent / 100f };
             using var playbackDone = new ManualResetEventSlim(false);
 
-            using var looped = loop ? new LoopStream(reader) : null;
+            using var looped = sound.Loop ? new LoopStream(reader) : null;
 
             device.Init(looped ?? reader);
             device.PlaybackStopped += (_, _) =>
@@ -288,11 +289,11 @@ namespace BatteryNotifier.Core.Managers
 
             _naudioDevice = device;
             device.Play();
-            onStarted();
+            sound.OnStarted();
 
             try
             {
-                playbackDone.Wait(durationMs, token);
+                playbackDone.Wait(sound.DurationMs, token);
             }
             catch (OperationCanceledException ex) { _logger.Verbose(ex, "Sound stopped before it ended."); }
             finally
@@ -346,18 +347,18 @@ namespace BatteryNotifier.Core.Managers
         }
 #else
 
-        private void PlayOnLinux(string source, bool loop, int durationMs, int volumePercent, CancellationToken token, Action onStarted)
+        private void PlayOnLinux(Playback sound, CancellationToken token)
         {
-            var (command, extraArgs) = FindLinuxAudioCommand(source);
+            var (command, extraArgs) = FindLinuxAudioCommand(sound.Source);
             if (command != null)
             {
-                _logger.Information("Linux audio player: {Command} {Args} for {Source}", command, extraArgs, source);
-                PlayWithSubprocess(command, extraArgs, source, loop, durationMs, volumePercent, token, onStarted);
+                _logger.Information("Linux audio player: {Command} {Args} for {Source}", command, extraArgs, sound.Source);
+                PlayWithSubprocess(command, extraArgs, sound, token);
             }
             else
             {
                 _logger.Warning("No audio playback command found on Linux (tried paplay, pw-play, aplay, mpv, ffplay)");
-                onStarted();
+                sound.OnStarted();
             }
         }
 

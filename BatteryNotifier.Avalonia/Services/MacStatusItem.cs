@@ -108,6 +108,8 @@ internal static class MacStatusItem
         _target = IntPtr.Zero;
     }
 
+    private static IntPtr Alloc(IntPtr cls) => MsgSend(cls, Sel("alloc"));
+
     private static void SetButtonImage(byte[] png, double thickness)
     {
         if (png.Length == 0) return;
@@ -121,7 +123,7 @@ internal static class MacStatusItem
                 handle.AddrOfPinnedObject(), (nuint)png.Length);
             if (nsData == IntPtr.Zero) return;
 
-            var image = MsgSend(MsgSend(Cls("NSImage"), Sel("alloc")), Sel("initWithData:"), nsData);
+            var image = MsgSend(Alloc(Cls("NSImage")), Sel("initWithData:"), nsData);
             if (image == IntPtr.Zero) return;
 
             MsgSend(image, Sel("setSize:"), new CGSize { Width = size, Height = size });
@@ -149,7 +151,7 @@ internal static class MacStatusItem
             objc_registerClassPair(cls);
         }
 
-        var target = MsgSend(MsgSend(cls, Sel("alloc")), Sel("init"));
+        var target = MsgSend(Alloc(cls), Sel("init"));
         if (target != IntPtr.Zero) CFRetain(target);
         return target;
     }
@@ -209,7 +211,7 @@ internal static class MacStatusItem
 
     private static IntPtr BuildMenu(IReadOnlyList<MacMenuItem> items)
     {
-        var menu = MsgSend(MsgSend(Cls("NSMenu"), Sel("alloc")), Sel("init"));
+        var menu = MsgSend(Alloc(Cls("NSMenu")), Sel("init"));
         if (menu == IntPtr.Zero) return IntPtr.Zero;
 
         MsgSend(menu, Sel("setAutoenablesItems:"), false);
@@ -227,7 +229,7 @@ internal static class MacStatusItem
             try
             {
                 var action = entry.Submenu != null ? IntPtr.Zero : Sel("menuItemClicked:");
-                var mi = MsgSend(MsgSend(Cls("NSMenuItem"), Sel("alloc")),
+                var mi = MsgSend(Alloc(Cls("NSMenuItem")),
                     Sel("initWithTitle:action:keyEquivalent:"), title, action, empty);
 
                 if (entry.Submenu != null)

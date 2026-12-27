@@ -40,8 +40,8 @@ public partial class SoundPickerWindow : Window
         if (owner.Position.X > 0 || owner.Position.Y > 0)
         {
             WindowStartupLocation = WindowStartupLocation.Manual;
-            var x = owner.Position.X + (int)((owner.Width - Width) / 2);
-            var y = owner.Position.Y + (int)((owner.Height - Height) / 2);
+            var x = owner.Position.X + (int)((owner.Width - Width) / 2 * owner.DesktopScaling);
+            var y = owner.Position.Y + (int)((owner.Height - Height) / 2 * owner.DesktopScaling);
             Position = new global::Avalonia.PixelPoint(x, y);
         }
 

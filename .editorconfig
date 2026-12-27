@@ -51,6 +51,12 @@ dotnet_naming_rule.types_and_members.symbols = types_and_members
 dotnet_naming_rule.types_and_members.style = pascal
 dotnet_naming_rule.types_and_members.severity = warning
 
+# SonarCloud checks these too, but the package leaves them off.
+dotnet_diagnostic.S107.severity = warning
+dotnet_diagnostic.S1192.severity = warning
+dotnet_diagnostic.S3776.severity = warning
+dotnet_diagnostic.S8949.severity = warning
+
 # Rules for published libraries. Nobody outside this repository compiles against these projects.
 dotnet_diagnostic.CA1002.severity = none
 dotnet_diagnostic.CA1003.severity = none
@@ -101,6 +107,8 @@ dotnet_diagnostic.CA1812.severity = none
 
 [BatteryNotifier.Tests/**.cs]
 dotnet_diagnostic.CA1707.severity = none
+# A property test states its whole rule in one place.
+dotnet_diagnostic.S3776.severity = none
 dotnet_diagnostic.CA1307.severity = none
 dotnet_diagnostic.CA2007.severity = none
 dotnet_diagnostic.MA0004.severity = none

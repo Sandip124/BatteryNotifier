@@ -201,10 +201,13 @@ public sealed class BatteryMonitorService : IDisposable
                 ResetNotificationTrackers();
         }
 
-        if (publishNotifications && change.ShouldPublishNotification)
-        {
+        if (!publishNotifications || !change.ShouldPublishNotification) return;
+
+        if (change.ShouldFirePowerLineChanged && !AppSettings.Instance.AcAlerts)
+            AlertEvaluationService.Instance.StayQuietAfterPowerChange(
+                AppSettings.Instance.Alerts, change.CurrentLevel, currentStatus.PowerLineStatus);
+        else
             PublishAlertNotifications(currentStatus, change.CurrentLevel);
-        }
     }
 
     private void FireUIEvents(BatteryInfo currentStatus, BatteryChangeResult change)

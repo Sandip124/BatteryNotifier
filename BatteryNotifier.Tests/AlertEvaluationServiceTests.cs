@@ -195,6 +195,39 @@ public class AlertEvaluationServiceTests
         return waits[1..];
     }
 
+    [Theory]
+    [InlineData(85, BatteryPowerLineStatus.Online, 80, 100, 30)]
+    [InlineData(18, BatteryPowerLineStatus.Offline, 0, 25, 15)]
+    [InlineData(8, BatteryPowerLineStatus.Offline, 0, 25, 5)]
+    public void PowerChange_WithAcAlertsOff_IsQuiet_ButTheAlertStillComesLater(
+        int level, BatteryPowerLineStatus power, int lower, int upper, int quietMinutes)
+    {
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var svc = CreateService();
+        svc.Clock = () => now;
+        var alerts = new[] { MakeAlert(lower, upper) };
+
+        svc.StayQuietAfterPowerChange(alerts, level, power);
+
+        Assert.Empty(svc.EvaluateAlerts(alerts, level, power));
+        now = now.AddMinutes(quietMinutes - 1);
+        Assert.Empty(svc.EvaluateAlerts(alerts, level, power));
+        now = now.AddMinutes(1);
+        Assert.Single(svc.EvaluateAlerts(alerts, level, power));
+        Assert.Equal(0, svc.GetEscalationCount("test1"));
+    }
+
+    [Fact]
+    public void PowerChange_WithAcAlertsOff_DoesNotDelayAnAlertThatIsNotDueYet()
+    {
+        var svc = CreateService();
+        var alerts = new[] { MakeAlert(80, 100) };
+
+        svc.StayQuietAfterPowerChange(alerts, 60, BatteryPowerLineStatus.Online);
+
+        Assert.Single(svc.EvaluateAlerts(alerts, 80, BatteryPowerLineStatus.Online));
+    }
+
     [Fact]
     public void GetEscalationCount_ReflectsDeliveredNotifications()
     {

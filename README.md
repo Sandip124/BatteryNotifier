@@ -53,6 +53,7 @@ dotnet publish BatteryNotifier.Avalonia/BatteryNotifier.Avalonia.csproj -c Relea
 
 | Category | Sounds | Description |
 |---|---|---|
+| Silent | No sound | The card and screen flash still appear |
 | Built-in (synthesized) | Zen, Harp, Breeze, Bloom, Pulse, Klaxon, Rattle, Chime, Alert, Beacon | Short tones generated at runtime |
 | Editor's Choice (bundled) | Rock N Roll, Admonition, Snowy Glow, Legacy | Curated music clips shipped with the app |
 | Custom (imported) | Your files | Import any `.wav`, `.mp3`, `.m4a`, `.ogg`, `.flac`, or `.aac` file |

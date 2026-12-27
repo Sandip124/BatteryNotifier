@@ -56,6 +56,26 @@ public class UiTests
     });
 
     [Fact]
+    public Task AnAlert_CanBeSetToNoSound() => UiDriver.Run(async ui =>
+    {
+        await OpenSettings(ui);
+        var alert = Settings(ui).Alerts[0];
+        Assert.NotEqual(SoundPickerItem.NoSound, alert.SoundDisplayName);
+
+        Assert.True(ui.Click(ui.ButtonFor(alert.OpenSoundPickerCommand)));
+        await UiDriver.Settle();
+        var picker = Assert.IsType<SoundPickerWindow>(Assert.Single(ui.Window.OwnedWindows));
+        var items = picker.GetVisualDescendants().OfType<Button>().ToList();
+        Assert.True(UiDriver.Click(picker, items.First(b => b is { Name: "SoundItemButton", DataContext: SoundPickerItem { HasSound: false } })));
+        ui.SaveScreenshot("picker", picker);
+        Assert.True(UiDriver.Click(picker, items.First(b => ReferenceEquals(b.Command, ((SoundPickerViewModel)picker.DataContext!).SelectCommand))));
+        await UiDriver.Settle();
+
+        Assert.Equal(SoundPickerItem.NoSound, alert.SoundDisplayName);
+        Assert.Null(UiDriver.SettingsOnDisk().Alerts[0].Sound);
+    });
+
+    [Fact]
     public void AnySequenceOfActions_KeepsTheAppConsistent() =>
         Gen.Enum<Action>().Array[4, 10].Sample(actions =>
         {

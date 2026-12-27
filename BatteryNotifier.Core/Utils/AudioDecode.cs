@@ -16,7 +16,7 @@ public static class AudioDecode
         reader.ReadInt32();
         if (new string(reader.ReadChars(4)) != "WAVE") return [];
 
-        short audioFormat = 0, channels = 0, bitsPerSample = 0;
+        var format = default(WavFormat);
         byte[]? data = null;
 
         while (fs.Position + 8 <= fs.Length)
@@ -27,17 +27,8 @@ public static class AudioDecode
 
             if (chunkId == "fmt ")
             {
-                audioFormat = reader.ReadInt16();
-                channels = reader.ReadInt16();
-                sampleRate = reader.ReadInt32();
-                reader.ReadInt32();
-                reader.ReadInt16();
-                bitsPerSample = reader.ReadInt16();
-                var extension = reader.ReadBytes(Math.Max(0, chunkSize - 16));
-
-                // WAV: an extensible header, which macOS afconvert writes, keeps the real format in its extension.
-                if (audioFormat == ExtensibleFormat && extension.Length >= 10)
-                    audioFormat = BitConverter.ToInt16(extension, 8);
+                format = ReadFormat(reader, chunkSize);
+                sampleRate = format.SampleRate;
             }
             else if (chunkId == "data")
             {
@@ -53,10 +44,29 @@ public static class AudioDecode
                 reader.ReadByte();
         }
 
-        if (data == null || sampleRate <= 0 || channels <= 0 || audioFormat != 1 || bitsPerSample != 16)
-            return [];
+        return data != null && format.IsPcm16 ? MixPcm16(data, format.Channels) : [];
+    }
 
-        return MixPcm16(data, channels);
+    private readonly record struct WavFormat(short AudioFormat, short Channels, int SampleRate, short BitsPerSample)
+    {
+        public bool IsPcm16 => AudioFormat == 1 && BitsPerSample == 16 && Channels > 0 && SampleRate > 0;
+    }
+
+    private static WavFormat ReadFormat(BinaryReader reader, int chunkSize)
+    {
+        var audioFormat = reader.ReadInt16();
+        var channels = reader.ReadInt16();
+        var sampleRate = reader.ReadInt32();
+        reader.ReadInt32();
+        reader.ReadInt16();
+        var bitsPerSample = reader.ReadInt16();
+        var extension = reader.ReadBytes(Math.Max(0, chunkSize - 16));
+
+        // WAV: an extensible header, which macOS afconvert writes, keeps the real format in its extension.
+        if (audioFormat == ExtensibleFormat && extension.Length >= 10)
+            audioFormat = BitConverter.ToInt16(extension, 8);
+
+        return new WavFormat(audioFormat, channels, sampleRate, bitsPerSample);
     }
 
     private static IEnumerable<float> MixPcm16(byte[] data, int channels)
