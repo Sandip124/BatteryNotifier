@@ -22,6 +22,8 @@ The rules follow [pstack](https://github.com/cursor/plugins/tree/main/pstack) by
 |---|---|
 | Comment only what another system forces on us | `CommentRuleTests` |
 | No unused code, no ignored tasks, no leaked resources | Build: `.editorconfig` |
+| No nested ternaries, empty catch blocks or changing log templates, and every other default SonarQube rule | Build: Sonar, Roslynator, Meziantou and Serilog analyzers |
+| One naming style | Build: IDE1006 in `.editorconfig` |
 | Windows-only calls are guarded, system DLLs load from the system folder | Build: CA1416, CA5392 |
 | Start processes with `ProcessRunner`, find the data folder with `Constants` | Build: `BannedSymbols.txt` |
 | Tests never touch real settings | `TestDataDirectory` |

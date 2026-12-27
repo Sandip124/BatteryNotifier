@@ -2,10 +2,10 @@ namespace BatteryNotifier.Core.Store;
 
 public sealed class BatteryManagerStore
 {
-    private static readonly Lazy<BatteryManagerStore> _instance = new(() => new BatteryManagerStore());
-    public static BatteryManagerStore Instance => _instance.Value;
+    private static readonly Lazy<BatteryManagerStore> LazyInstance = new(() => new BatteryManagerStore());
+    public static BatteryManagerStore Instance => LazyInstance.Value;
 
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     private BatteryManagerStore() { }
 

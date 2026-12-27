@@ -230,9 +230,12 @@ public class RangeSlider : Control
     {
         base.OnKeyDown(e);
 
-        var step = e.Key is Key.Left or Key.Down ? -1
-            : e.Key is Key.Right or Key.Up ? 1
-            : 0;
+        var step = e.Key switch
+        {
+            Key.Left or Key.Down => -1,
+            Key.Right or Key.Up => 1,
+            _ => 0,
+        };
         if (step == 0) return;
 
         if (!IsRange)

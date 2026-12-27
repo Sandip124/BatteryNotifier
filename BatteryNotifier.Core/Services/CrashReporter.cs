@@ -40,8 +40,9 @@ public static class CrashReporter
 
             File.WriteAllText(CrashMarkerPath, content.ToString());
         }
-        catch
+        catch (Exception ex)
         {
+            Logger.Warning(ex, "Could not write the crash marker");
         }
     }
 
@@ -107,7 +108,7 @@ public static class CrashReporter
             if (!Directory.Exists(logDir)) return;
 
             var logFile = Directory.GetFiles(logDir, $"{prefix}*.log")
-                .Where(f => Regex.IsMatch(Path.GetFileName(f), @"^(app|errors)-\d{8}\.log$", RegexOptions.None, TimeSpan.FromSeconds(1)))
+                .Where(f => Regex.IsMatch(Path.GetFileName(f), @"^(?:app|errors)-\d{8}\.log$", RegexOptions.None, TimeSpan.FromSeconds(1)))
                 .OrderByDescending(File.GetLastWriteTimeUtc)
                 .FirstOrDefault();
 
@@ -186,13 +187,13 @@ public static class CrashReporter
         text = Regex.Replace(text, @"<[^>]+>", "", RegexOptions.None, timeout);
         text = text.Replace("<", "<\u200B", StringComparison.Ordinal);
 
-        text = Regex.Replace(text, @"\[([^\]]*)\]\(([^)]*)\)", "⟦$1⟧($2)", RegexOptions.None, timeout);
+        text = Regex.Replace(text, @"\[(?<text>[^\]]*)\]\((?<url>[^)]*)\)", "⟦${text}⟧(${url})", RegexOptions.None, timeout);
 
-        text = Regex.Replace(text, @"!\[([^\]]*)\]\(([^)]*)\)", "⟦img:$1⟧($2)", RegexOptions.None, timeout);
+        text = Regex.Replace(text, @"!\[(?<text>[^\]]*)\]\((?<url>[^)]*)\)", "⟦img:${text}⟧(${url})", RegexOptions.None, timeout);
 
         text = text.Replace("](", "]\u200B(", StringComparison.Ordinal);
 
-        var urlRegex = new Regex(@"(https?://|www\.)\S*", RegexOptions.IgnoreCase, timeout);
+        var urlRegex = new Regex(@"(?:https?://|www\.)\S*", RegexOptions.IgnoreCase, timeout);
         text = urlRegex.Replace(text, match =>
         {
             var url = match.Value;

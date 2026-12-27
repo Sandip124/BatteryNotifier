@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Avalonia;
@@ -11,6 +12,7 @@ using BatteryNotifier.Avalonia.Models;
 using BatteryNotifier.Avalonia.Services;
 using BatteryNotifier.Avalonia.ViewModels;
 using BatteryNotifier.Core.Services;
+using Serilog;
 
 namespace BatteryNotifier.Avalonia.Views;
 
@@ -62,7 +64,7 @@ public partial class NotificationCard : Window
     private static int SlideForOrigin(double origin) => (int)((origin - 0.5) * 2 * SlideOffsetPx);
 
     private static TransformOperations BuildHiddenTransform(int offsetX, int offsetY) =>
-        TransformOperations.Parse(FormattableString.Invariant(
+        TransformOperations.Parse(string.Create(CultureInfo.InvariantCulture,
             $"scale({HiddenScale},{HiddenScale}) translate({offsetX}px,{offsetY}px)"));
 
     protected override void OnOpened(EventArgs e)
@@ -189,7 +191,10 @@ public partial class NotificationCard : Window
             objc_msgSend_IntPtr(nsWindow, sel_registerName("setLevel:"),
                 (IntPtr)ScreenFlashOverlay.NsWindowLevelAboveScreenSaver);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Could not raise the card above the flash");
+        }
     }
 
     [DllImport("/usr/lib/libobjc.dylib")]

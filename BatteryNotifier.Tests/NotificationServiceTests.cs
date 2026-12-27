@@ -109,7 +109,7 @@ public class NotificationServiceTests
         svc.PublishNotification(new NotificationMessageEventArgs { Message = "Queued", Tag = "B" });
 
         var received = 0;
-        void Count(object? sender, NotificationMessageEventArgs message) => received++;
+        void Count(object? sender, NotificationMessageEventArgs message) { received++; }
         svc.NotificationReceived += Count;
         try
         {

@@ -11,12 +11,12 @@ namespace BatteryNotifier.Core.Services;
 
 public sealed class BatteryMonitorService : IDisposable
 {
-    private static readonly Lazy<BatteryMonitorService> _instance =
+    private static readonly Lazy<BatteryMonitorService> LazyInstance =
         new Lazy<BatteryMonitorService>(() => new BatteryMonitorService());
 
-    public static BatteryMonitorService Instance => _instance.Value;
+    public static BatteryMonitorService Instance => LazyInstance.Value;
 
-    private readonly object _statusLock = new();
+    private readonly Lock _statusLock = new();
     private BatteryInfo? _lastPowerStatus;
 
     // Windows: WMI reports plugging in, not the level, so poll for it. On macOS the notification covers
@@ -162,8 +162,9 @@ public sealed class BatteryMonitorService : IDisposable
                 CheckBatteryAndPowerStatus();
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException ex)
         {
+            _logger.Verbose(ex, "Battery level monitor stopped.");
         }
     }
 

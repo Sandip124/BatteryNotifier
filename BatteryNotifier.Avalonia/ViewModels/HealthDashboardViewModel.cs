@@ -10,7 +10,7 @@ using ReactiveUI;
 
 namespace BatteryNotifier.Avalonia.ViewModels;
 
-public sealed class HealthDashboardViewModel : ViewModelBase, IDisposable
+public sealed class HealthDashboardViewModel : ReactiveObject, IDisposable
 {
     private bool _disposed;
     private DateTime _lastUpdated = DateTime.UtcNow;

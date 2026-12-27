@@ -4,11 +4,11 @@ namespace BatteryNotifier.Core.Managers;
 
 public sealed class InlineNotificationManager : IDisposable
 {
-    private static readonly Lazy<InlineNotificationManager> _instance = new(() => new InlineNotificationManager());
-    public static InlineNotificationManager Instance => _instance.Value;
+    private static readonly Lazy<InlineNotificationManager> LazyInstance = new(() => new InlineNotificationManager());
+    public static InlineNotificationManager Instance => LazyInstance.Value;
 
     private CancellationTokenSource? _dismissCts;
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private bool _disposed;
 
     public string Message { get; private set; } = string.Empty;

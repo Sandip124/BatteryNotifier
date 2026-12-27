@@ -25,11 +25,14 @@ public static class BatteryStatusText
     }
 
     public static string StatusLabel(BatteryManagerStore store) =>
-        store.HasNoBattery ? "No Battery"
-        : store.IsUnknown ? "Unknown"
-        : store.IsCharging ? "Charging"
-        : store.IsPluggedIn ? "Plugged In"
-        : "Discharging";
+        store switch
+        {
+            { HasNoBattery: true } => "No Battery",
+            { IsUnknown: true } => "Unknown",
+            { IsCharging: true } => "Charging",
+            { IsPluggedIn: true } => "Plugged In",
+            _ => "Discharging",
+        };
 
     public static string FormatTimeRemaining(BatteryManagerStore store)
     {

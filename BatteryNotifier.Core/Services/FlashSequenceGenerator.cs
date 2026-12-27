@@ -93,12 +93,12 @@ public static class FlashSequenceGenerator
             frames.Add(peak);
         }
 
-        const double attack = 0.6, release = 0.2;
+        const double Attack = 0.6, Release = 0.2;
         double smoothed = frames[0];
         for (int i = 0; i < frames.Count; i++)
         {
             var target = frames[i];
-            smoothed += (target > smoothed ? attack : release) * (target - smoothed);
+            smoothed += (target > smoothed ? Attack : Release) * (target - smoothed);
             frames[i] = smoothed;
         }
 

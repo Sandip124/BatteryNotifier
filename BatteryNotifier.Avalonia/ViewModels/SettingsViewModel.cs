@@ -14,7 +14,7 @@ using Serilog;
 
 namespace BatteryNotifier.Avalonia.ViewModels;
 
-public sealed class SettingsViewModel : ViewModelBase, IDisposable
+public sealed class SettingsViewModel : ReactiveObject, IDisposable
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("SettingsViewModel");
     private readonly AppSettings _settings = AppSettings.Instance;
@@ -121,7 +121,12 @@ public sealed class SettingsViewModel : ViewModelBase, IDisposable
     public bool IsLightTheme => _settings.ThemeMode == ThemeMode.Light;
     public bool IsDarkTheme => _settings.ThemeMode == ThemeMode.Dark;
 
-    public int ThemeIndex => IsLightTheme ? 0 : IsDarkTheme ? 2 : 1;
+    public int ThemeIndex => _settings.ThemeMode switch
+    {
+        ThemeMode.Light => 0,
+        ThemeMode.Dark => 2,
+        _ => 1,
+    };
 
     private void SaveAndNotify([CallerMemberName] string? property = null)
     {
@@ -206,8 +211,7 @@ public sealed class SettingsViewModel : ViewModelBase, IDisposable
         _disposed = true;
         foreach (var alert in Alerts)
         {
-            try { alert.Dispose(); }
-            catch { }
+            alert.Dispose();
         }
         _volumeSave.Dispose();
         _settings.Save();

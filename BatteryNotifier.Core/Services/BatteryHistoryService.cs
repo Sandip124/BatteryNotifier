@@ -10,8 +10,8 @@ namespace BatteryNotifier.Core.Services;
 
 public sealed class BatteryHistoryService : IDisposable
 {
-    private static readonly Lazy<BatteryHistoryService> _instance = new(() => new BatteryHistoryService());
-    public static BatteryHistoryService Instance => _instance.Value;
+    private static readonly Lazy<BatteryHistoryService> LazyInstance = new(() => new BatteryHistoryService());
+    public static BatteryHistoryService Instance => LazyInstance.Value;
 
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("BatteryHistoryService");
 
@@ -54,8 +54,9 @@ public sealed class BatteryHistoryService : IDisposable
             BatteryMonitorService.Instance.BatteryStatusChanged += OnBatteryStatusChanged;
             BatteryMonitorService.Instance.PowerLineStatusChanged += OnPowerLineStatusChanged;
         }
-        catch
+        catch (Exception ex)
         {
+            Logger.Warning(ex, "Battery monitoring unavailable — no history is recorded");
         }
 
         BatteryHealthService.Instance.HealthUpdated += OnHealthUpdated;
@@ -291,7 +292,10 @@ public sealed class BatteryHistoryService : IDisposable
             BatteryMonitorService.Instance.BatteryStatusChanged -= OnBatteryStatusChanged;
             BatteryMonitorService.Instance.PowerLineStatusChanged -= OnPowerLineStatusChanged;
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Logger.Debug(ex, "Battery monitoring was unavailable");
+        }
 
         BatteryHealthService.Instance.HealthUpdated -= OnHealthUpdated;
         FlushChargeToDisk();

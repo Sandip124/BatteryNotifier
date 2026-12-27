@@ -183,12 +183,14 @@ public class AlertEvaluationServiceTests
         svc.Clock = () => now;
         var alerts = new[] { MakeAlert(0, 40) };
         var waits = new List<int>();
-        for (int waited = 0; waits.Count < 6; waited++, now = now.AddMinutes(1))
+        var last = now;
+        while (waits.Count < 6)
         {
+            now = now.AddMinutes(1);
             if (svc.EvaluateAlerts(alerts, level, BatteryPowerLineStatus.Offline).Count == 0) continue;
             if (closedByUser) svc.RecordClosedByUser("test1");
-            waits.Add(waited);
-            waited = 0;
+            waits.Add((int)(now - last).TotalMinutes);
+            last = now;
         }
         return waits[1..];
     }

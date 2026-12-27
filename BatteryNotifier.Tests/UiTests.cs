@@ -174,5 +174,5 @@ public class UiTests
         await UiDriver.Settle();
     }
 
-    private static SettingsViewModel Settings(UiDriver ui) => (SettingsViewModel)ui.ViewModel.CurrentView!;
+    private static SettingsViewModel Settings(UiDriver ui) => ui.ViewModel.CurrentView!;
 }

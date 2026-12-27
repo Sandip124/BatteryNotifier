@@ -1,7 +1,6 @@
 using System;
 using System.ComponentModel;
 using System.Linq;
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -114,7 +113,7 @@ public partial class MainWindow : Window
         var winWidth = (int)(Width * scaling);
         var winHeight = (int)(Height * scaling);
 
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        if (OperatingSystem.IsMacOS())
         {
             Position = new PixelPoint(
                 workArea.Right - winWidth - TrayMargin,

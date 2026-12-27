@@ -7,13 +7,13 @@ namespace BatteryNotifier.Core.Services;
 
 public sealed class UpdateService : IDisposable
 {
-    private static readonly Lazy<UpdateService> _instance = new(() => new UpdateService());
-    public static UpdateService Instance => _instance.Value;
+    private static readonly Lazy<UpdateService> LazyInstance = new(() => new UpdateService());
+    public static UpdateService Instance => LazyInstance.Value;
 
     private readonly ILogger _logger;
     private readonly HttpClient _httpClient;
     private readonly TimeSpan _checkInterval = TimeSpan.FromHours(6);
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private PeriodicTimer? _timer;
     private CancellationTokenSource? _cts;
     private bool _disposed;
@@ -126,8 +126,9 @@ public sealed class UpdateService : IDisposable
                 await CheckAndNotifyAsync(ct).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException ex)
         {
+            _logger.Verbose(ex, "Update checks stopped.");
         }
     }
 

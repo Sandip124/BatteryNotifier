@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using BatteryNotifier.Core.Logger;
 using Serilog;
 
@@ -13,11 +12,11 @@ public static class StartupManager
     {
         try
         {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            if (OperatingSystem.IsWindows())
             {
                 SetWindowsStartup(enabled);
             }
-            else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+            else if (OperatingSystem.IsMacOS())
             {
                 SetMacStartup(enabled);
             }
@@ -150,11 +149,11 @@ public static class StartupManager
     {
         try
         {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            if (OperatingSystem.IsWindows())
             {
                 return IsWindowsStartupEnabled();
             }
-            else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+            else if (OperatingSystem.IsMacOS())
             {
                 return IsMacStartupEnabled();
             }

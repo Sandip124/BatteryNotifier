@@ -11,8 +11,8 @@ using Avalonia.Threading;
 using BatteryNotifier.Avalonia.Services;
 using BatteryNotifier.Avalonia.ViewModels;
 using BatteryNotifier.Avalonia.Views;
-using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Services;
+using Serilog;
 
 namespace BatteryNotifier.Avalonia;
 
@@ -54,8 +54,9 @@ public class App : Application
                     AssetUris.Logo48);
                 mainWindow.Icon = new WindowIcon(iconStream);
             }
-            catch
+            catch (Exception ex)
             {
+                Log.Warning(ex, "Could not load the window icon");
             }
 
             mainWindow.Closing += (_, args) =>
@@ -109,7 +110,7 @@ public class App : Application
 
         // Avalonia: Screens can only be read on the UI thread.
         var displays = DiagnosticsCommand.DisplaysFrom(mainWindow);
-        Task.Run(() => Core.Diagnostics.SystemDiagnostics.WriteReport(displays));
+        _ = Task.Run(() => Core.Diagnostics.SystemDiagnostics.WriteReport(displays));
     }
 
     private static void CheckForPreviousCrash()
@@ -134,7 +135,7 @@ public class App : Application
         }
         catch (Exception ex)
         {
-            BatteryNotifierAppLogger.Error(ex, "Failed to show crash dialog");
+            Log.Error(ex, "Failed to show crash dialog");
         }
     }
 

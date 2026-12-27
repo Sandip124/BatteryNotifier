@@ -301,7 +301,7 @@ internal static class MacStatusItem
     [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
     private static extern double MsgSendDouble(IntPtr receiver, IntPtr sel);
 
-    private const uint kCFStringEncodingUTF8 = 0x08000100;
+    private const uint Utf8Encoding = 0x08000100;
 
     [DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
     private static extern IntPtr CFStringCreateWithCString(IntPtr allocator, string cStr, uint encoding);
@@ -312,7 +312,7 @@ internal static class MacStatusItem
     [DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
     private static extern void CFRelease(IntPtr cf);
 
-    private static IntPtr CFString(string s) => CFStringCreateWithCString(IntPtr.Zero, s, kCFStringEncodingUTF8);
+    private static IntPtr CFString(string s) => CFStringCreateWithCString(IntPtr.Zero, s, Utf8Encoding);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct CGSize

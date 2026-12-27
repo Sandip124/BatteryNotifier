@@ -5,10 +5,10 @@ namespace BatteryNotifier.Core.Services;
 
 public sealed class NotificationService : IDisposable
 {
-    private static readonly Lazy<NotificationService> _instance =
+    private static readonly Lazy<NotificationService> LazyInstance =
         new Lazy<NotificationService>(() => new NotificationService());
 
-    public static NotificationService Instance => _instance.Value;
+    public static NotificationService Instance => LazyInstance.Value;
 
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("NotificationService");
 

@@ -21,7 +21,7 @@ using Serilog;
 
 namespace BatteryNotifier.Avalonia.ViewModels;
 
-public sealed class MainWindowViewModel : ViewModelBase, IDisposable
+public sealed class MainWindowViewModel : ReactiveObject, IDisposable
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext(nameof(MainWindowViewModel));
 
@@ -383,8 +383,9 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 Dispatcher.UIThread.Post(() => ApplyDndState(active));
             } while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false));
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException ex)
         {
+            Logger.Verbose(ex, "Do Not Disturb monitor stopped.");
         }
     }
 
@@ -494,23 +495,28 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     {
         _navigateCts?.Cancel();
         var old = CurrentView;
-        CurrentView = new SettingsViewModel(NavigateToMain);
+        CurrentView = new SettingsViewModel(() => _ = NavigateToMain());
         old?.Dispose();
+    }
+
+    private CancellationToken CancelPreviousNavigation()
+    {
+        _navigateCts?.Cancel();
+        _navigateCts?.Dispose();
+        _navigateCts = new CancellationTokenSource();
+        return _navigateCts.Token;
     }
 
     public event Action? SettingsCloseRequested;
 
-    private async void NavigateToMain()
+    private async Task NavigateToMain()
     {
         var old = CurrentView;
         if (old == null) return;
 
         SettingsCloseRequested?.Invoke();
 
-        _navigateCts?.Cancel();
-        _navigateCts?.Dispose();
-        _navigateCts = new CancellationTokenSource();
-        var ct = _navigateCts.Token;
+        var ct = CancelPreviousNavigation();
 
         try
         {

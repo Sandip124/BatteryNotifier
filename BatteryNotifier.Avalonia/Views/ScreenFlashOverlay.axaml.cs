@@ -159,8 +159,8 @@ public partial class ScreenFlashOverlay : Window
 
         objc_msgSend_Bool(nsWindow, sel_registerName("setIgnoresMouseEvents:"), true);
 
-        const nint collectionBehavior = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
-        objc_msgSend_IntPtr(nsWindow, sel_registerName("setCollectionBehavior:"), collectionBehavior);
+        const nint CollectionBehavior = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
+        objc_msgSend_IntPtr(nsWindow, sel_registerName("setCollectionBehavior:"), CollectionBehavior);
 
         objc_msgSend_IntPtr(nsWindow, sel_registerName("setSharingType:"), IntPtr.Zero);
 

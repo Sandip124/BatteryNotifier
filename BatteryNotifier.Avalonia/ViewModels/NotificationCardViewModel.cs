@@ -6,7 +6,7 @@ using ReactiveUI;
 
 namespace BatteryNotifier.Avalonia.ViewModels;
 
-public sealed class NotificationCardViewModel(string title, string message, int batteryLevel, Color accentColor) : ViewModelBase
+public sealed class NotificationCardViewModel(string title, string message, int batteryLevel, Color accentColor) : ReactiveObject
 {
     public string Title { get; } = title;
     public string Message { get; } = message;

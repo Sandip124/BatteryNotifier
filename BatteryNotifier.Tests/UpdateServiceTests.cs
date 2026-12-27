@@ -20,7 +20,7 @@ public class UpdateServiceTests
     {
         var version = ParseVersion(input);
         Assert.NotNull(version);
-        Assert.Equal(major, version!.Major);
+        Assert.Equal(major, version.Major);
         Assert.Equal(minor, version.Minor);
         Assert.Equal(build, version.Build);
     }

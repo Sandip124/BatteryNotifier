@@ -91,11 +91,18 @@ public static class SystemDiagnostics
         return path;
     }
 
-    private static string PlatformName() =>
-        OperatingSystem.IsWindows() ? "Windows"
-        : OperatingSystem.IsMacOS() ? "macOS"
-        : OperatingSystem.IsLinux() ? "Linux"
-        : "Other";
+    private static string PlatformName()
+    {
+        if (OperatingSystem.IsWindows()) return "Windows";
+        if (OperatingSystem.IsMacOS()) return "macOS";
+        return OperatingSystem.IsLinux() ? "Linux" : "Other";
+    }
+
+    private static string DisplayServer(string? wayland, string? x11)
+    {
+        if (!string.IsNullOrEmpty(wayland)) return "Wayland";
+        return string.IsNullOrEmpty(x11) ? "unknown" : "X11";
+    }
 
     private static WindowsInfo CollectWindows() =>
         new(Environment.OSVersion.Version.ToString(), Environment.Is64BitOperatingSystem);
@@ -114,7 +121,7 @@ public static class SystemDiagnostics
             wayland,
             x11,
             Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP"),
-            !string.IsNullOrEmpty(wayland) ? "Wayland" : !string.IsNullOrEmpty(x11) ? "X11" : "unknown",
+            DisplayServer(wayland, x11),
             ReadLinuxDistro(),
             ReadFirstLine("/proc/sys/kernel/osrelease"),
             ToolAvailability(LinuxTools));
@@ -170,25 +177,16 @@ public static class SystemDiagnostics
         var pathVar = Environment.GetEnvironmentVariable("PATH");
         if (string.IsNullOrEmpty(pathVar)) return false;
 
-        foreach (var dir in pathVar.Split(Path.PathSeparator))
-        {
-            try
-            {
-                if (!string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, command)))
-                    return true;
-            }
-            catch { }
-        }
-        return false;
+        return pathVar.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Any(dir => File.Exists(Path.Combine(dir, command)));
     }
 
     private static string? ReadLinuxDistro()
     {
         try
         {
-            foreach (var line in File.ReadLines("/etc/os-release"))
-                if (line.StartsWith("PRETTY_NAME=", StringComparison.Ordinal))
-                    return line["PRETTY_NAME=".Length..].Trim('"');
+            return File.ReadLines("/etc/os-release")
+                .FirstOrDefault(line => line.StartsWith("PRETTY_NAME=", StringComparison.Ordinal))?["PRETTY_NAME=".Length..].Trim('"');
         }
         catch (Exception ex) { Logger.Debug(ex, "Diagnostics: cannot read /etc/os-release"); }
         return null;

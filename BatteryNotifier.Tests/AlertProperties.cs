@@ -41,10 +41,10 @@ public class AlertProperties
                 if (relevant && lastFired is { } last)
                 {
                     var silence = now - last.Time;
-                    var cap = reading.Level <= 10 ? 2 : reading.Level <= 20 ? 5 : 15;
+                    var cap = BySeverity(reading.Level, 2, 5, 15);
                     var dropped = !last.Closed && last.Level - reading.Level >= 5;
                     var soonest = 2;
-                    if (last.Closed) soonest = cap = reading.Level <= 10 ? 5 : reading.Level <= 20 ? 15 : 30;
+                    if (last.Closed) soonest = cap = BySeverity(reading.Level, 5, 15, 30);
                     if (!fired && (silence.TotalMinutes >= cap || dropped)) return false;
                     if (fired && !dropped && silence.TotalMinutes < soonest && !LeftTheRange(alert, readings, reading)) return false;
                 }
@@ -68,6 +68,13 @@ public class AlertProperties
 
             return flicker.All(step => service.EvaluateAlerts([alert], edge + step, BatteryPowerLineStatus.Offline).Count == 0);
         });
+
+    private static int BySeverity(int level, int critical, int low, int other) => level switch
+    {
+        <= 10 => critical,
+        <= 20 => low,
+        _ => other,
+    };
 
     private static bool LeftTheRange(BatteryAlert alert, Reading[] readings, Reading until) =>
         readings.TakeWhile(r => !ReferenceEquals(r, until))

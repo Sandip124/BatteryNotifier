@@ -13,8 +13,8 @@ namespace BatteryNotifier.Core.Services;
 
 public sealed class BatteryHealthService : IDisposable
 {
-    private static readonly Lazy<BatteryHealthService> _instance = new(() => new BatteryHealthService());
-    public static BatteryHealthService Instance => _instance.Value;
+    private static readonly Lazy<BatteryHealthService> LazyInstance = new(() => new BatteryHealthService());
+    public static BatteryHealthService Instance => LazyInstance.Value;
 
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("BatteryHealthService");
     private CancellationTokenSource? _cts;
@@ -161,14 +161,14 @@ public sealed class BatteryHealthService : IDisposable
     private const uint DIGCF_DEVICEINTERFACE = 0x10;
     private const int INVALID_HANDLE_VALUE = -1;
 
-    private enum BATTERY_QUERY_INFORMATION_LEVEL
+    private enum QueryInformationLevel
     {
         BatteryInformation = 0,
         BatteryTemperature = 2,
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct BATTERY_INFORMATION
+    private struct BatteryInformation
     {
         public uint Capabilities;
         public byte Technology;
@@ -185,15 +185,15 @@ public sealed class BatteryHealthService : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct BATTERY_QUERY_INFORMATION
+    private struct QueryInformation
     {
         public uint BatteryTag;
-        public BATTERY_QUERY_INFORMATION_LEVEL InformationLevel;
+        public QueryInformationLevel InformationLevel;
         public uint AtRate;
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct BATTERY_WAIT_STATUS
+    private struct WaitStatus
     {
         public uint BatteryTag;
         public uint Timeout;
@@ -203,7 +203,7 @@ public sealed class BatteryHealthService : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct BATTERY_STATUS
+    private struct NativeBatteryStatus
     {
         public uint PowerState;
         public uint Capacity;     
@@ -212,7 +212,7 @@ public sealed class BatteryHealthService : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct SP_DEVICE_INTERFACE_DATA
+    private struct DeviceInterfaceData
     {
         public uint cbSize;
         public Guid InterfaceClassGuid;
@@ -222,24 +222,24 @@ public sealed class BatteryHealthService : IDisposable
 
     [DllImport("setupapi.dll", SetLastError = true)]
     private static extern IntPtr SetupDiGetClassDevs(
-        ref Guid ClassGuid, IntPtr Enumerator, IntPtr hwndParent, uint Flags);
+        ref Guid classGuid, IntPtr enumerator, IntPtr hwndParent, uint flags);
 
     [DllImport("setupapi.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetupDiEnumDeviceInterfaces(
-        IntPtr DeviceInfoSet, IntPtr DeviceInfoData, ref Guid InterfaceClassGuid,
-        uint MemberIndex, ref SP_DEVICE_INTERFACE_DATA DeviceInterfaceData);
+        IntPtr deviceInfoSet, IntPtr deviceInfoData, ref Guid interfaceClassGuid,
+        uint memberIndex, ref DeviceInterfaceData deviceInterfaceData);
 
     [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Auto)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetupDiGetDeviceInterfaceDetail(
-        IntPtr DeviceInfoSet, ref SP_DEVICE_INTERFACE_DATA DeviceInterfaceData,
-        IntPtr DeviceInterfaceDetailData, uint DeviceInterfaceDetailDataSize,
-        out uint RequiredSize, IntPtr DeviceInfoData);
+        IntPtr deviceInfoSet, ref DeviceInterfaceData deviceInterfaceData,
+        IntPtr deviceInterfaceDetailData, uint deviceInterfaceDetailDataSize,
+        out uint requiredSize, IntPtr deviceInfoData);
 
     [DllImport("setupapi.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetupDiDestroyDeviceInfoList(IntPtr DeviceInfoSet);
+    private static extern bool SetupDiDestroyDeviceInfoList(IntPtr deviceInfoSet);
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
     private static extern IntPtr CreateFile(
@@ -259,15 +259,15 @@ public sealed class BatteryHealthService : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DeviceIoControl(
         IntPtr hDevice, uint dwIoControlCode,
-        ref BATTERY_QUERY_INFORMATION lpInBuffer, uint nInBufferSize,
-        out BATTERY_INFORMATION lpOutBuffer, uint nOutBufferSize,
+        ref QueryInformation lpInBuffer, uint nInBufferSize,
+        out BatteryInformation lpOutBuffer, uint nOutBufferSize,
         out uint lpBytesReturned, IntPtr lpOverlapped);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DeviceIoControl(
         IntPtr hDevice, uint dwIoControlCode,
-        ref BATTERY_QUERY_INFORMATION lpInBuffer, uint nInBufferSize,
+        ref QueryInformation lpInBuffer, uint nInBufferSize,
         out uint lpOutBuffer, uint nOutBufferSize,
         out uint lpBytesReturned, IntPtr lpOverlapped);
 
@@ -275,8 +275,8 @@ public sealed class BatteryHealthService : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DeviceIoControl(
         IntPtr hDevice, uint dwIoControlCode,
-        ref BATTERY_WAIT_STATUS lpInBuffer, uint nInBufferSize,
-        out BATTERY_STATUS lpOutBuffer, uint nOutBufferSize,
+        ref WaitStatus lpInBuffer, uint nInBufferSize,
+        out NativeBatteryStatus lpOutBuffer, uint nOutBufferSize,
         out uint lpBytesReturned, IntPtr lpOverlapped);
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -313,9 +313,9 @@ public sealed class BatteryHealthService : IDisposable
 
         try
         {
-            var diData = new SP_DEVICE_INTERFACE_DATA
+            var diData = new DeviceInterfaceData
             {
-                cbSize = (uint)Marshal.SizeOf<SP_DEVICE_INTERFACE_DATA>()
+                cbSize = (uint)Marshal.SizeOf<DeviceInterfaceData>()
             };
 
             if (!SetupDiEnumDeviceInterfaces(hDevInfo, IntPtr.Zero, ref guid, 0, ref diData))
@@ -364,15 +364,15 @@ public sealed class BatteryHealthService : IDisposable
 
     private static void QueryBatteryInformation(IntPtr hBattery, uint batteryTag, BatteryHealthInfo info)
     {
-        var query = new BATTERY_QUERY_INFORMATION
+        var query = new QueryInformation
         {
             BatteryTag = batteryTag,
-            InformationLevel = BATTERY_QUERY_INFORMATION_LEVEL.BatteryInformation
+            InformationLevel = QueryInformationLevel.BatteryInformation
         };
 
         if (!DeviceIoControl(hBattery, IOCTL_BATTERY_QUERY_INFORMATION,
                 ref query, (uint)Marshal.SizeOf(query),
-                out BATTERY_INFORMATION batInfo, (uint)Marshal.SizeOf<BATTERY_INFORMATION>(),
+                out BatteryInformation batInfo, (uint)Marshal.SizeOf<BatteryInformation>(),
                 out _, IntPtr.Zero))
             return;
 
@@ -388,11 +388,11 @@ public sealed class BatteryHealthService : IDisposable
 
     private static void QueryBatteryStatus(IntPtr hBattery, uint batteryTag, BatteryHealthInfo info)
     {
-        var waitStatus = new BATTERY_WAIT_STATUS { BatteryTag = batteryTag };
+        var waitStatus = new WaitStatus { BatteryTag = batteryTag };
 
         if (!DeviceIoControl(hBattery, IOCTL_BATTERY_QUERY_STATUS,
                 ref waitStatus, (uint)Marshal.SizeOf(waitStatus),
-                out BATTERY_STATUS status, (uint)Marshal.SizeOf<BATTERY_STATUS>(),
+                out NativeBatteryStatus status, (uint)Marshal.SizeOf<NativeBatteryStatus>(),
                 out _, IntPtr.Zero))
             return;
 
@@ -408,10 +408,10 @@ public sealed class BatteryHealthService : IDisposable
 
     private static void QueryBatteryTemperature(IntPtr hBattery, uint batteryTag, BatteryHealthInfo info)
     {
-        var query = new BATTERY_QUERY_INFORMATION
+        var query = new QueryInformation
         {
             BatteryTag = batteryTag,
-            InformationLevel = BATTERY_QUERY_INFORMATION_LEVEL.BatteryTemperature
+            InformationLevel = QueryInformationLevel.BatteryTemperature
         };
 
         if (DeviceIoControl(hBattery, IOCTL_BATTERY_QUERY_INFORMATION,
@@ -423,7 +423,7 @@ public sealed class BatteryHealthService : IDisposable
         }
     }
 
-    private static string? GetDevicePath(IntPtr hDevInfo, ref SP_DEVICE_INTERFACE_DATA diData)
+    private static string? GetDevicePath(IntPtr hDevInfo, ref DeviceInterfaceData diData)
     {
         SetupDiGetDeviceInterfaceDetail(hDevInfo, ref diData, IntPtr.Zero, 0,
             out uint requiredSize, IntPtr.Zero);
@@ -451,35 +451,23 @@ public sealed class BatteryHealthService : IDisposable
     [SupportedOSPlatform("windows")]
     private static void FetchViaWmi(BatteryHealthInfo info)
     {
-        using var searcher = new System.Management.ManagementObjectSearcher("root\\WMI",
-            "SELECT DesignedCapacity FROM BatteryStaticData");
-        long designCap = 0;
-        foreach (System.Management.ManagementObject obj in searcher.Get())
-        {
-            designCap = Convert.ToInt64(obj["DesignedCapacity"]);
-            break;
-        }
-
-        using var fullSearcher = new System.Management.ManagementObjectSearcher("root\\WMI",
-            "SELECT FullChargedCapacity FROM BatteryFullChargedCapacity");
-        long fullCap = 0;
-        foreach (System.Management.ManagementObject obj in fullSearcher.Get())
-        {
-            fullCap = Convert.ToInt64(obj["FullChargedCapacity"]);
-            break;
-        }
+        var designCap = ReadWmi("DesignedCapacity", "BatteryStaticData") ?? 0;
+        var fullCap = ReadWmi("FullChargedCapacity", "BatteryFullChargedCapacity") ?? 0;
 
         if (designCap > 0 && fullCap > 0 && !info.HealthPercent.HasValue)
             info.HealthPercent = Math.Round((double)fullCap / designCap * 100, 1);
 
-        using var cycleSearcher = new System.Management.ManagementObjectSearcher("root\\WMI",
-            "SELECT CycleCount FROM BatteryCycleCount");
-        foreach (System.Management.ManagementObject obj in cycleSearcher.Get())
-        {
-            if (!info.CycleCount.HasValue)
-                info.CycleCount = Convert.ToInt32(obj["CycleCount"]);
-            break;
-        }
+        info.CycleCount ??= (int?)ReadWmi("CycleCount", "BatteryCycleCount");
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static long? ReadWmi(string property, string wmiClass)
+    {
+        using var searcher = new System.Management.ManagementObjectSearcher("root\\WMI", $"SELECT {property} FROM {wmiClass}");
+        using var rows = searcher.Get();
+        return rows.Cast<System.Management.ManagementBaseObject>()
+            .Select(row => (long?)Convert.ToInt64(row[property]))
+            .FirstOrDefault();
     }
 #endif
 
@@ -533,10 +521,10 @@ public sealed class BatteryHealthService : IDisposable
 
     private static string? FindLinuxBatteryDirectory()
     {
-        const string basePath = "/sys/class/power_supply";
-        if (!Directory.Exists(basePath)) return null;
+        const string BasePath = "/sys/class/power_supply";
+        if (!Directory.Exists(BasePath)) return null;
 
-        return Directory.GetDirectories(basePath).FirstOrDefault(IsBatteryDirectory);
+        return Directory.GetDirectories(BasePath).FirstOrDefault(IsBatteryDirectory);
     }
 
     private static bool IsBatteryDirectory(string dir) =>

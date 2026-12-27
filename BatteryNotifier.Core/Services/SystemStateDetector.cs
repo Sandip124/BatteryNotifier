@@ -18,11 +18,11 @@ public static class SystemStateDetector
                 return IsFocusAsserted() ?? MacAccessibility.IsFocusShownInMenuBar() ?? false;
 
 #if WINDOWS
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            if (OperatingSystem.IsWindows())
                 return IsWindowsFocusAssistActive();
 #endif
 
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            if (OperatingSystem.IsLinux())
                 return IsLinuxDndActive();
         }
         catch (Exception ex)
@@ -41,11 +41,11 @@ public static class SystemStateDetector
                 return MacAccessibility.IsFocusedWindowFullscreen();
 
 #if WINDOWS
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            if (OperatingSystem.IsWindows())
                 return IsWindowsFullscreenActive();
 #endif
 
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            if (OperatingSystem.IsLinux())
                 return IsLinuxFullscreenActive();
         }
         catch (Exception ex)
@@ -104,13 +104,13 @@ public static class SystemStateDetector
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+    private static extern bool GetWindowRect(IntPtr hWnd, out WindowRect lpRect);
 
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int nIndex);
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct RECT { public int Left, Top, Right, Bottom; }
+    private struct WindowRect { public int Left, Top, Right, Bottom; }
 
     private const int SM_CXSCREEN = 0;
     private const int SM_CYSCREEN = 1;
@@ -118,7 +118,7 @@ public static class SystemStateDetector
     // Windows: Focus Assist has no public API. See https://github.com/DCourtel/Windows_10_Focus_Assist
     [DllImport("ntdll.dll")]
     private static extern int NtQueryWnfStateData(
-        ref WNF_STATE_NAME stateName,
+        ref NotificationStateName stateName,
         IntPtr typeId,
         IntPtr explicitScope,
         out uint changeStamp,
@@ -126,7 +126,7 @@ public static class SystemStateDetector
         ref int bufferSize);
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct WNF_STATE_NAME { public uint Data1; public uint Data2; }
+    private struct NotificationStateName { public uint Data1; public uint Data2; }
 #endif
 
 #if WINDOWS
@@ -136,7 +136,7 @@ public static class SystemStateDetector
         // alarms only.
         try
         {
-            var stateName = new WNF_STATE_NAME { Data1 = 0xA3BF1C75, Data2 = 0x0D83063E };
+            var stateName = new NotificationStateName { Data1 = 0xA3BF1C75, Data2 = 0x0D83063E };
             int buffer = 0, bufferSize = sizeof(int);
             int status = NtQueryWnfStateData(ref stateName, IntPtr.Zero, IntPtr.Zero,
                 out _, ref buffer, ref bufferSize);
@@ -172,7 +172,7 @@ public static class SystemStateDetector
 
     public static bool HasAccessibilityPermission()
     {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        if (!OperatingSystem.IsMacOS())
             return true;
 
         try { return AXIsProcessTrusted(); }
@@ -181,7 +181,7 @@ public static class SystemStateDetector
 
     public static void OpenAccessibilitySettings()
     {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        if (!OperatingSystem.IsMacOS())
             return;
 
         ProcessRunner.Open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");

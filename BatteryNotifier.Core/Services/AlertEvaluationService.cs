@@ -5,8 +5,8 @@ namespace BatteryNotifier.Core.Services;
 
 public sealed class AlertEvaluationService
 {
-    private static readonly Lazy<AlertEvaluationService> _instance = new(() => new AlertEvaluationService());
-    public static AlertEvaluationService Instance => _instance.Value;
+    private static readonly Lazy<AlertEvaluationService> LazyInstance = new(() => new AlertEvaluationService());
+    public static AlertEvaluationService Instance => LazyInstance.Value;
 
     private const int DebounceBuffer = 2;
 
@@ -48,7 +48,7 @@ public sealed class AlertEvaluationService
     }
 
     private readonly Dictionary<string, AlertState> _states = new(StringComparer.Ordinal);
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     private AlertEvaluationService() { }
 

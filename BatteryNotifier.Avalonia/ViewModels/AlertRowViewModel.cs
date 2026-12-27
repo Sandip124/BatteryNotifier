@@ -17,7 +17,7 @@ using Serilog;
 
 namespace BatteryNotifier.Avalonia.ViewModels;
 
-public sealed class AlertRowViewModel : ViewModelBase, IDisposable
+public sealed class AlertRowViewModel : ReactiveObject, IDisposable
 {
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("AlertRowViewModel");
     private readonly Debouncer _editSave = new();
@@ -290,5 +290,5 @@ public sealed class FlashColorOption
 
     public override bool Equals(object? obj) => obj is FlashColorOption o &&
         string.Equals(Hex, o.Hex, StringComparison.OrdinalIgnoreCase);
-    public override int GetHashCode() => (Hex?.ToUpperInvariant() ?? "").GetHashCode();
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Hex ?? "");
 }

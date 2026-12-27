@@ -150,9 +150,9 @@ public sealed class NotificationDisplayService
             {
                 return;
             }
-            catch (TimeoutException)
+            catch (TimeoutException ex)
             {
-                Logger.Debug("Flash envelope generation for {Sound} took longer than {Timeout} — " +
+                Logger.Debug(ex, "Flash envelope generation for {Sound} took longer than {Timeout} — " +
                     "using the default pulse for this play", alert?.Sound, FlashSequenceReadyTimeout);
             }
         }

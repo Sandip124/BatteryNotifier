@@ -27,6 +27,7 @@ namespace BatteryNotifier.Core.Managers
         private readonly SemaphoreSlim _onePlayer = new(1, 1);
         [SuppressMessage("Usage", "CA2213", Justification = "PlayAfterCurrentStopsAsync creates and disposes it.")]
         private CancellationTokenSource? _current;
+        [SuppressMessage("Usage", "CA2213", Justification = "RunSubprocessOnce creates and disposes it.")]
         private Process? _currentProcess;
         private volatile bool _disposed;
 
@@ -61,8 +62,9 @@ namespace BatteryNotifier.Core.Managers
                 await PlayAfterCurrentStopsAsync(
                     token => PlaySound(resolvedPath, loop, durationMs, volumePercent, token, FireStarted), cancellation).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException ex)
             {
+                _logger.Verbose(ex, "Sound stopped before it ended.");
             }
             catch (Exception ex)
             {
@@ -220,7 +222,7 @@ namespace BatteryNotifier.Core.Managers
             }
         }
 
-        private static bool WaitForProcessOrCancel(Process process, DateTime deadline, CancellationToken token)
+        private bool WaitForProcessOrCancel(Process process, DateTime deadline, CancellationToken token)
         {
             while (!process.WaitForExit(200))
             {
@@ -266,8 +268,8 @@ namespace BatteryNotifier.Core.Managers
 
 #if WINDOWS
 
+        [SuppressMessage("Usage", "CA2213", Justification = "PlayWithNAudio creates and disposes it.")]
         private WaveOutEvent? _naudioDevice;
-        private WaveStream? _naudioReader;
 
         private void PlayWithNAudio(string source, bool loop, int durationMs, int volumePercent, CancellationToken token, Action onStarted)
         {
@@ -280,11 +282,11 @@ namespace BatteryNotifier.Core.Managers
             device.Init(looped ?? reader);
             device.PlaybackStopped += (_, _) =>
             {
-                try { playbackDone.Set(); } catch (ObjectDisposedException) { }
+                try { playbackDone.Set(); }
+                catch (ObjectDisposedException ex) { _logger.Verbose(ex, "Playback stopped after it was released."); }
             };
 
             _naudioDevice = device;
-            _naudioReader = reader;
             device.Play();
             onStarted();
 
@@ -292,12 +294,11 @@ namespace BatteryNotifier.Core.Managers
             {
                 playbackDone.Wait(durationMs, token);
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException ex) { _logger.Verbose(ex, "Sound stopped before it ended."); }
             finally
             {
                 device.Stop();
                 _naudioDevice = null;
-                _naudioReader = null;
             }
         }
 
@@ -419,7 +420,7 @@ namespace BatteryNotifier.Core.Managers
             }
         }
 
-        private static void KillProcess(Process? process)
+        private void KillProcess(Process? process)
         {
             if (process == null) return;
             try
@@ -427,7 +428,7 @@ namespace BatteryNotifier.Core.Managers
                 if (!process.HasExited)
                     process.Kill();
             }
-            catch { }
+            catch (Exception ex) { _logger.Debug(ex, "The sound player had already ended."); }
         }
 
         public void Dispose()
@@ -442,16 +443,6 @@ namespace BatteryNotifier.Core.Managers
             _disposed = true;
 
             StopSound();
-
-            try { _currentProcess?.Dispose(); } catch { }
-            _currentProcess = null;
-
-#if WINDOWS
-            try { _naudioDevice?.Dispose(); } catch { }
-            try { _naudioReader?.Dispose(); } catch { }
-            _naudioDevice = null;
-            _naudioReader = null;
-#endif
         }
     }
 }

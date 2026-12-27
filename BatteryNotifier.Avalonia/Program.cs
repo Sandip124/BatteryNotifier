@@ -6,11 +6,12 @@ using Avalonia;
 using ReactiveUI.Avalonia;
 using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Services;
+using Serilog;
 using Velopack;
 
 namespace BatteryNotifier.Avalonia;
 
-sealed class Program
+internal static class Program
 {
     [STAThread]
     public static void Main(string[] args)
@@ -30,7 +31,7 @@ sealed class Program
 
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
-            BatteryNotifierAppLogger.Fatal(
+            Log.Fatal(
                 e.ExceptionObject as Exception ?? new InvalidOperationException(e.ExceptionObject?.ToString()),
                 "Unhandled AppDomain exception (terminating: {IsTerminating})", e.IsTerminating);
             CrashReporter.WriteCrashMarker(e.ExceptionObject as Exception);
@@ -48,19 +49,13 @@ sealed class Program
                 return;
             }
 
-            BatteryNotifierAppLogger.Error(e.Exception, "Unobserved task exception");
+            Log.Error(e.Exception, "Unobserved task exception");
             e.SetObserved();
         };
 
         try
         {
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
-        }
-        catch (Exception ex)
-        {
-            BatteryNotifierAppLogger.Fatal(ex, "Fatal exception in application lifetime");
-            CrashReporter.WriteCrashMarker(ex);
-            throw;
         }
         finally
         {
@@ -84,6 +79,6 @@ sealed class Program
             .With(new MacOSPlatformOptions { ShowInDock = false })
             .LogToTrace()
             .UseReactiveUI(rx => rx.WithExceptionHandler(Observer.Create<Exception>(ex =>
-                BatteryNotifierAppLogger.Error(ex, "Unhandled exception in reactive pipeline"))));
+                Log.Error(ex, "Unhandled exception in reactive pipeline"))));
     }
 }

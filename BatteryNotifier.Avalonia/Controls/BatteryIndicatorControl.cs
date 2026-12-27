@@ -277,17 +277,17 @@ internal sealed class BatteryIndicatorControl : Control
         var cy = bodyRect.Bottom - radius * 0.45;
         var shadowBrush = new SolidColorBrush(Black(p.BadgeShadowAlpha));
         var badgeColor = IsCharging ? AppGreen : GetFillColor(Percentage);
-        const double shadowOff = 1.5;
+        const double ShadowOffset = 1.5;
 
         if (IsLowOrCritical)
         {
-            DrawTriangle(ctx, cx, cy + shadowOff, radius + shadowOff, shadowBrush, null);
+            DrawTriangle(ctx, cx, cy + ShadowOffset, radius + ShadowOffset, shadowBrush, null);
             DrawTriangleBadge(ctx, cx, cy, radius, badgeColor);
         }
         else
         {
             ctx.DrawEllipse(shadowBrush, null,
-                new Point(cx, cy + shadowOff), radius + shadowOff, radius + shadowOff);
+                new Point(cx, cy + ShadowOffset), radius + ShadowOffset, radius + ShadowOffset);
             DrawCircleBadge(ctx, cx, cy, radius, badgeColor);
         }
     }

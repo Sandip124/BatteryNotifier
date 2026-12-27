@@ -12,7 +12,7 @@ using BatteryNotifier.Core.Utils;
 using ReactiveUI;
 namespace BatteryNotifier.Avalonia.ViewModels;
 
-public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
+public sealed class SoundPickerViewModel : ReactiveObject, IDisposable
 {
     private readonly SoundManager _soundManager = new();
     private readonly Debouncer _filterDelay = new();
@@ -210,8 +210,7 @@ public sealed class SoundPickerViewModel : ViewModelBase, IDisposable
             _playingItem = null;
         }
 
-        try { _soundManager.StopSound(); }
-        catch { }
+        _soundManager.StopSound();
     }
 
     private static List<SoundPickerGroup> BuildGroups()

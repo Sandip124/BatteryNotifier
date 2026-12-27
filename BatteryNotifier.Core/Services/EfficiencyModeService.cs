@@ -52,7 +52,7 @@ public static class EfficiencyModeService
     private const uint PROCESS_POWER_THROTTLING_EXECUTION_SPEED = 0x1;
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct PROCESS_POWER_THROTTLING_STATE
+    private struct PowerThrottlingState
     {
         public uint Version;
         public uint ControlMask;
@@ -62,8 +62,8 @@ public static class EfficiencyModeService
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetProcessInformation(
-        IntPtr hProcess, int ProcessInformationClass,
-        ref PROCESS_POWER_THROTTLING_STATE processInformation,
+        IntPtr hProcess, int processInformationClass,
+        ref PowerThrottlingState processInformation,
         uint processInformationSize);
 
     [DllImport("kernel32.dll")]
@@ -75,7 +75,7 @@ public static class EfficiencyModeService
 #if WINDOWS
         try
         {
-            var state = new PROCESS_POWER_THROTTLING_STATE
+            var state = new PowerThrottlingState
             {
                 Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION,
                 ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED,

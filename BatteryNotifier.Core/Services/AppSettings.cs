@@ -9,8 +9,8 @@ namespace BatteryNotifier.Core.Services;
 
 public sealed class AppSettings
 {
-    private static readonly Lazy<AppSettings> _instance = new(Load);
-    public static AppSettings Instance => _instance.Value;
+    private static readonly Lazy<AppSettings> LazyInstance = new(Load);
+    public static AppSettings Instance => LazyInstance.Value;
 
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("AppSettings");
 

@@ -8,10 +8,10 @@ namespace BatteryNotifier.Core.Providers;
 
 public sealed class BatteryInfoProvider
 {
-    private static readonly Lazy<BatteryInfoProvider> _instance =
+    private static readonly Lazy<BatteryInfoProvider> LazyInstance =
         new(() => new BatteryInfoProvider());
 
-    public static BatteryInfoProvider Instance => _instance.Value;
+    public static BatteryInfoProvider Instance => LazyInstance.Value;
 
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("BatteryInfoProvider");
 
@@ -47,21 +47,21 @@ public sealed class BatteryInfoProvider
             BatteryLifeRemaining = -1
         };
 
-        const string root = "/sys/class/power_supply";
+        const string Root = "/sys/class/power_supply";
         try
         {
-            if (!Directory.Exists(root))
+            if (!Directory.Exists(Root))
             {
-                Logger.Warning("Linux battery: {Root} not present", root);
+                Logger.Warning("Linux battery: {Root} not present", Root);
                 return info;
             }
 
-            var batteryDir = FindLinuxBattery(root);
+            var batteryDir = FindLinuxBattery(Root);
             if (batteryDir == null)
             {
                 info.BatteryChargeStatus = BatteryChargeStatus.NoSystemBattery;
                 info.PowerLineStatus = BatteryPowerLineStatus.Online;
-                Logger.Information("Linux battery: no Battery-type supply under {Root} — treating as desktop", root);
+                Logger.Information("Linux battery: no Battery-type supply under {Root} — treating as desktop", Root);
                 return info;
             }
 
@@ -79,7 +79,7 @@ public sealed class BatteryInfoProvider
             }
 
             var status = ReadSys(batteryDir, "status") ?? "Unknown";
-            var acOnline = ReadLinuxAcOnline(root);
+            var acOnline = ReadLinuxAcOnline(Root);
 
             info.PowerLineStatus = acOnline switch
             {
@@ -110,7 +110,7 @@ public sealed class BatteryInfoProvider
         }
         catch (Exception ex)
         {
-            Logger.Warning(ex, "Linux battery: failed to read {Root}", root);
+            Logger.Warning(ex, "Linux battery: failed to read {Root}", Root);
         }
 
         return info;
@@ -329,8 +329,8 @@ public sealed class BatteryInfoProvider
         return null;
     }
 
-    private static readonly Regex BatteryPercentRegex = new(@"(\d+)%", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
-    private static readonly Regex TimeRemainingRegex = new(@"(\d+):(\d+) remaining", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    private static readonly Regex BatteryPercentRegex = new(@"(?<percent>\d+)%", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    private static readonly Regex TimeRemainingRegex = new(@"(?<hours>\d+):(?<minutes>\d+) remaining", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     private static void ParseBatteryLine(string line, BatteryInfo info)
     {
@@ -342,7 +342,7 @@ public sealed class BatteryInfoProvider
     private static void ParseBatteryPercent(string line, BatteryInfo info)
     {
         var match = BatteryPercentRegex.Match(line);
-        if (!match.Success || !int.TryParse(match.Groups[1].Value, out int percent))
+        if (!match.Success || !int.TryParse(match.Groups["percent"].Value, out int percent))
             return;
 
         info.BatteryLifePercent = percent / 100f;
@@ -368,8 +368,8 @@ public sealed class BatteryInfoProvider
     {
         var match = TimeRemainingRegex.Match(line);
         if (match.Success &&
-            int.TryParse(match.Groups[1].Value, out int hours) &&
-            int.TryParse(match.Groups[2].Value, out int minutes))
+            int.TryParse(match.Groups["hours"].Value, out int hours) &&
+            int.TryParse(match.Groups["minutes"].Value, out int minutes))
         {
             info.BatteryLifeRemaining = (hours * 3600) + (minutes * 60);
         }

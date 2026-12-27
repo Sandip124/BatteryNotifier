@@ -44,7 +44,7 @@ public class FlashSequenceTests
         var seq = FlashSequenceGenerator.Generate("builtin:Harp");
 
         Assert.NotNull(seq);
-        Assert.True(seq!.Intensities.Count > 1);
+        Assert.True(seq.Intensities.Count > 1);
         Assert.Equal(50, seq.FrameIntervalMs);
         Assert.All(seq.Intensities, v => Assert.InRange(v, 0.0, 1.0));
         Assert.Contains(seq.Intensities, v => v > 0.5);
@@ -56,7 +56,7 @@ public class FlashSequenceTests
         var seq = FlashSequenceGenerator.Generate("builtin:Klaxon");
 
         Assert.NotNull(seq);
-        var min = seq!.Intensities.Min();
+        var min = seq.Intensities.Min();
         var max = seq.Intensities.Max();
         Assert.True(max - min > 0.2, $"expected dynamic range, got {min:F2}..{max:F2}");
     }
@@ -76,11 +76,11 @@ public class FlashSequenceTests
 
         var first = await lib.GetOrGenerateAsync("builtin:Harp");
         Assert.NotNull(first);
-        Assert.True(first!.Intensities.Count > 1);
+        Assert.True(first.Intensities.Count > 1);
 
         var second = await lib.GetOrGenerateAsync("builtin:Harp");
         Assert.NotNull(second);
-        Assert.Equal(first.Intensities.Count, second!.Intensities.Count);
+        Assert.Equal(first.Intensities.Count, second.Intensities.Count);
 
         lib.Invalidate("builtin:Harp");
     }
@@ -94,7 +94,7 @@ public class FlashSequenceTests
         var back = JsonSerializer.Deserialize(json, FlashSequenceJsonContext.Default.CachedSequence);
 
         Assert.NotNull(back);
-        Assert.Equal(dto.Source, back!.Source);
+        Assert.Equal(dto.Source, back.Source);
         Assert.Equal(dto.Signature, back.Signature);
         Assert.Equal(dto.FrameIntervalMs, back.FrameIntervalMs);
         Assert.Equal(dto.Intensities, back.Intensities);

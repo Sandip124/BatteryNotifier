@@ -247,7 +247,7 @@ internal sealed class TrayIconService : IDisposable
         _displayService?.DismissAll();
     }
 
-    private bool TryInstallMacStatusItem()
+    private static bool TryInstallMacStatusItem()
     {
         try
         {
@@ -298,7 +298,7 @@ internal sealed class TrayIconService : IDisposable
         };
     }
 
-    private void HandleMacMenuSelection(int tag)
+    private static void HandleMacMenuSelection(int tag)
     {
         switch (tag)
         {
@@ -404,7 +404,7 @@ internal sealed class TrayIconService : IDisposable
             $"Update available: BatteryNotifier {safeTag}. Click 'Check for Updates' to install.", durationMs: 8000);
     }
 
-    private async void OnCheckForUpdates(object? sender, EventArgs e)
+    private static async void OnCheckForUpdates(object? sender, EventArgs e)
     {
         try
         {

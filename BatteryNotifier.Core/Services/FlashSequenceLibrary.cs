@@ -12,8 +12,8 @@ namespace BatteryNotifier.Core.Services;
 
 public sealed class FlashSequenceLibrary
 {
-    private static readonly Lazy<FlashSequenceLibrary> _instance = new(() => new FlashSequenceLibrary());
-    public static FlashSequenceLibrary Instance => _instance.Value;
+    private static readonly Lazy<FlashSequenceLibrary> LazyInstance = new(() => new FlashSequenceLibrary());
+    public static FlashSequenceLibrary Instance => LazyInstance.Value;
 
     private static readonly ILogger Logger = BatteryNotifierAppLogger.ForContext("FlashSequenceLibrary");
 
