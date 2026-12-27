@@ -12,7 +12,6 @@ Screenshot:
 
 - **Battery notifications** — alerts when battery is full (while charging) or low (while discharging)
 - **Customizable thresholds** — set your own full/low battery percentage triggers
-- **Battery drainer detection** — shows which apps are draining your battery the most, with estimated time impact and actionable tips
 - **Battery health dashboard** — capacity, cycle count, temperature, power draw, charge history sparkline, and wear trend
 - **Sound library** — built-in synthesized tones, bundled Editor's Choice sounds, or import your own
 - **System tray** — runs quietly in the background, click to show/hide
@@ -27,9 +26,11 @@ Grab the latest release from [GitHub Releases](https://github.com/Sandip124/Batt
 
 | Platform | Download |
 |---|---|
-| Windows x64 | `BatteryNotifier-win-x64.zip` |
-| Windows ARM64 | `BatteryNotifier-win-arm64.zip` |
-| macOS Apple Silicon | `BatteryNotifier-osx-arm64.tar.gz` |
+| Windows x64 | `BatteryNotifier-win-Setup-win-x64.exe`, or `BatteryNotifier-win-x64.zip` without an installer |
+| Windows ARM64 | `BatteryNotifier-win-Setup-win-arm64.exe`, or `BatteryNotifier-win-arm64.zip` without an installer |
+| macOS Apple Silicon | `BatteryNotifier-osx-Setup-osx-arm64.pkg` |
+| Linux x64 | `BatteryNotifier-linux-x64.AppImage`, or `BatteryNotifier-linux-x64.tar.gz` |
+| Linux ARM64 | `BatteryNotifier-linux-arm64.AppImage`, or `BatteryNotifier-linux-arm64.tar.gz` |
 
 ## Build from Source
 
