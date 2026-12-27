@@ -131,7 +131,7 @@
                                           Foreground="{DynamicResource AppAccentForeground}"
                                           VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="2"
-                                           Text="{Binding DndMessage}"
+                                           Text="Do Not Disturb is on. Only critical alerts will show."
                                            FontSize="12"
                                            Foreground="{DynamicResource AppAccentForeground}"
                                            TextWrapping="Wrap"

@@ -15,9 +15,9 @@ internal static class MacAccessibility
     private const float MessagingTimeoutSeconds = 0.5f;
 
     // macOS: the menu bar shows a Focus item only while a Focus is on.
-    internal static bool? IsFocusShownInMenuBar() => InAutoreleasePool<bool?>(() =>
+    internal static bool IsFocusShownInMenuBar() => InAutoreleasePool(() =>
     {
-        bool? result = null;
+        var found = false;
         foreach (var bundleId in MenuBarOwners)
         {
             var app = CreateApplicationElement(bundleId);
@@ -26,12 +26,12 @@ internal static class MacAccessibility
             var menuBar = CopyAttribute(app, "AXExtrasMenuBar");
             if (menuBar != 0)
             {
-                result = result == true || ContainsFocusItem(menuBar, MenuBarItemDepth);
+                found |= ContainsFocusItem(menuBar, MenuBarItemDepth);
                 CFRelease(menuBar);
             }
             CFRelease(app);
         }
-        return result;
+        return found;
     });
 
     internal static bool IsFocusedWindowFullscreen()

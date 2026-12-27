@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Utils;
 using Serilog;
@@ -15,11 +14,11 @@ public static class SystemStateDetector
         try
         {
             if (OperatingSystem.IsMacOS())
-                return IsFocusAsserted() ?? MacAccessibility.IsFocusShownInMenuBar() ?? false;
+                return MacAccessibility.IsFocusShownInMenuBar();
 
 #if WINDOWS
             if (OperatingSystem.IsWindows())
-                return IsWindowsFocusAssistActive();
+                return IsWindowsDndActive();
 #endif
 
             if (OperatingSystem.IsLinux())
@@ -56,114 +55,30 @@ public static class SystemStateDetector
         return false;
     }
 
-    public static NotificationSuppressionState GetSuppressionState()
-    {
-        return new NotificationSuppressionState
-        {
-            IsDoNotDisturb = IsDoNotDisturbActive(),
-            IsFullscreen = IsFullscreenAppActive()
-        };
-    }
-
-    // macOS: this file is readable only with Full Disk Access.
-    private static bool? IsFocusAsserted()
-    {
-        try
-        {
-            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            var json = File.ReadAllText(Path.Combine(home, "Library", "DoNotDisturb", "DB", "Assertions.json"));
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-
-            // macOS: some versions nest the records under "data".
-            return HasActiveAssertions(root, "storeAssertionRecords")
-                || (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array
-                    && data.EnumerateArray().Any(entry => HasActiveAssertions(entry, "storeAssertionRecords")));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static bool HasActiveAssertions(JsonElement element, string propertyName)
-    {
-        if (element.TryGetProperty(propertyName, out var records)
-            && records.ValueKind == JsonValueKind.Array
-            && records.GetArrayLength() > 0)
-        {
-            return true;
-        }
-
-        return false;
-    }
-
 #if WINDOWS
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
+    // Windows: Do Not Disturb has no public API. This is WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED, which
+    // is 0 for off, 1 for priority only and 2 for alarms only.
+    private const ulong QuietHoursProfile = 0x0D83063EA3BF1C75;
 
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetWindowRect(IntPtr hWnd, out WindowRect lpRect);
-
-    [DllImport("user32.dll")]
-    private static extern int GetSystemMetrics(int nIndex);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WindowRect { public int Left, Top, Right, Bottom; }
-
-    private const int SM_CXSCREEN = 0;
-    private const int SM_CYSCREEN = 1;
-
-    // Windows: Focus Assist has no public API. See https://github.com/DCourtel/Windows_10_Focus_Assist
     [DllImport("ntdll.dll")]
     private static extern int NtQueryWnfStateData(
-        ref NotificationStateName stateName,
-        IntPtr typeId,
-        IntPtr explicitScope,
-        out uint changeStamp,
-        ref int buffer,
-        ref int bufferSize);
+        in ulong stateName, IntPtr typeId, IntPtr explicitScope, out uint changeStamp, out int buffer, ref int bufferSize);
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NotificationStateName { public uint Data1; public uint Data2; }
-#endif
-
-#if WINDOWS
-    private static bool IsWindowsFocusAssistActive()
+    private static bool IsWindowsDndActive()
     {
-        // Windows: WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED is 0 for off, 1 for priority only, 2 for
-        // alarms only.
-        try
-        {
-            var stateName = new NotificationStateName { Data1 = 0xA3BF1C75, Data2 = 0x0D83063E };
-            int buffer = 0, bufferSize = sizeof(int);
-            int status = NtQueryWnfStateData(ref stateName, IntPtr.Zero, IntPtr.Zero,
-                out _, ref buffer, ref bufferSize);
-            return status == 0 && buffer >= 1;
-        }
-        catch
-        {
-            return false;
-        }
+        var size = sizeof(int);
+        return NtQueryWnfStateData(QuietHoursProfile, IntPtr.Zero, IntPtr.Zero, out _, out var profile, ref size) == 0
+            && profile > 0;
     }
 
-    private static bool IsWindowsFullscreenActive()
-    {
-        try
-        {
-            var hwnd = GetForegroundWindow();
-            if (hwnd == IntPtr.Zero) return false;
-            if (!GetWindowRect(hwnd, out var rect)) return false;
-            int w = GetSystemMetrics(SM_CXSCREEN);
-            int h = GetSystemMetrics(SM_CYSCREEN);
-            return rect.Left <= 0 && rect.Top <= 0 && rect.Right >= w && rect.Bottom >= h;
-        }
-        catch
-        {
-            return false;
-        }
-    }
+    private enum UserNotificationState { Busy = 2, FullscreenDirect3D = 3, PresentationMode = 4 }
+
+    [DllImport("shell32.dll")]
+    private static extern int SHQueryUserNotificationState(out UserNotificationState state);
+
+    private static bool IsWindowsFullscreenActive() =>
+        SHQueryUserNotificationState(out var state) == 0
+        && state is UserNotificationState.Busy or UserNotificationState.FullscreenDirect3D or UserNotificationState.PresentationMode;
 #endif
 
     [DllImport("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")]
@@ -189,42 +104,18 @@ public static class SystemStateDetector
 
     private static bool IsLinuxDndActive()
     {
-        return IsLinuxDndViaKde() ?? IsLinuxDndViaGnome() ?? false;
-    }
-
-    private static bool? IsLinuxDndViaKde()
-    {
-        var output = ProcessRunner.Run("dbus-send",
+        // Linux: KDE answers "variant  boolean true" here. GNOME has no such property and keeps a setting.
+        var kde = ProcessRunner.Run("dbus-send",
             "--session", "--print-reply",
             "--dest=org.freedesktop.Notifications",
             "/org/freedesktop/Notifications",
             "org.freedesktop.DBus.Properties.Get",
             "string:org.freedesktop.Notifications",
             "string:Inhibited");
+        if (kde.Contains("boolean", StringComparison.Ordinal))
+            return kde.Contains("boolean true", StringComparison.Ordinal);
 
-        if (string.IsNullOrWhiteSpace(output)) return null;
-
-        // Linux: the D-Bus reply reads "variant  boolean true".
-        if (output.Contains("boolean true", StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (output.Contains("boolean false", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        return null;
-    }
-
-    private static bool? IsLinuxDndViaGnome()
-    {
-        var output = ProcessRunner.Run("gsettings", "get",
-            "org.gnome.desktop.notifications", "show-banners");
-
-        if (string.IsNullOrWhiteSpace(output)) return null;
-
-        var trimmed = output.Trim();
-        if (trimmed == "false") return true;
-        if (trimmed == "true") return false;
-
-        return null;
+        return ProcessRunner.Run("gsettings", "get", "org.gnome.desktop.notifications", "show-banners").Trim() == "false";
     }
 
     private static bool IsLinuxFullscreenActive()
@@ -234,21 +125,10 @@ public static class SystemStateDetector
         if (sessionType != null && sessionType.Equals("wayland", StringComparison.OrdinalIgnoreCase))
             return false;
 
-        var windowIdStr = ProcessRunner.Run("xdotool", "getactivewindow").Trim();
-        if (string.IsNullOrEmpty(windowIdStr) || !long.TryParse(windowIdStr, out _))
-            return false;
-
-        var xpropOutput = ProcessRunner.Run("xprop", "-id", windowIdStr, "_NET_WM_STATE");
-        return xpropOutput.Contains("_NET_WM_STATE_FULLSCREEN", StringComparison.Ordinal);
+        // Linux: xprop answers "_NET_ACTIVE_WINDOW(WINDOW): window id # 0x3a00007".
+        var activeWindow = ProcessRunner.Run("xprop", "-root", "_NET_ACTIVE_WINDOW").Split('#')[^1].Trim();
+        return activeWindow.StartsWith("0x", StringComparison.Ordinal)
+            && ProcessRunner.Run("xprop", "-id", activeWindow, "_NET_WM_STATE")
+                .Contains("_NET_WM_STATE_FULLSCREEN", StringComparison.Ordinal);
     }
-}
-
-public sealed class NotificationSuppressionState
-{
-    public bool IsDoNotDisturb { get; init; }
-    public bool IsFullscreen { get; init; }
-
-    public bool ShouldSuppressToast => IsDoNotDisturb || IsFullscreen;
-
-    public bool ShouldSuppressSound => IsDoNotDisturb;
 }

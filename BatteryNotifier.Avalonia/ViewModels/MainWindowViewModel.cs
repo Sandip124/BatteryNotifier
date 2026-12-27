@@ -211,12 +211,6 @@ public sealed class MainWindowViewModel : ReactiveObject, IDisposable
         private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
-    public string DndMessage
-    {
-        get;
-        private set => this.RaiseAndSetIfChanged(ref field, value);
-    } = string.Empty;
-
     public bool IsNotificationsPaused
     {
         get;
@@ -322,8 +316,7 @@ public sealed class MainWindowViewModel : ReactiveObject, IDisposable
             using var timer = new PeriodicTimer(DndCheckInterval);
             do
             {
-                var active = await Task.Run(
-                    () => SystemStateDetector.GetSuppressionState().ShouldSuppressToast, ct).ConfigureAwait(false);
+                var active = await Task.Run(SystemStateDetector.IsDoNotDisturbActive, ct).ConfigureAwait(false);
                 Dispatcher.UIThread.Post(() => ApplyDndState(active));
             } while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false));
         }
@@ -338,7 +331,6 @@ public sealed class MainWindowViewModel : ReactiveObject, IDisposable
         if (active == IsDndActive) return;
 
         IsDndActive = active;
-        DndMessage = active ? BatteryPhrases.DndMessage() : string.Empty;
         this.RaisePropertyChanged(nameof(ShowPausedBanner));
     }
 

@@ -21,7 +21,7 @@ public static class SystemDiagnostics
         "paplay", "pw-play", "aplay", "mpv", "ffplay",
         "notify-send",
         "gsettings", "dbus-send", "dbus-monitor",
-        "wmctrl", "xprop", "xdotool",
+        "xprop",
         "upower", "launchctl"
     ];
 
@@ -131,8 +131,7 @@ public static class SystemDiagnostics
     {
         try
         {
-            var s = SystemStateDetector.GetSuppressionState();
-            return new RuntimeState(s.IsDoNotDisturb, s.IsFullscreen);
+            return new RuntimeState(SystemStateDetector.IsDoNotDisturbActive(), SystemStateDetector.IsFullscreenAppActive());
         }
         catch (Exception ex)
         {

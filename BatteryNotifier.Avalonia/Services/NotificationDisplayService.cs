@@ -81,28 +81,20 @@ public sealed class NotificationDisplayService
             return;
         }
 
-        var suppression = SystemStateDetector.GetSuppressionState();
+        var doNotDisturb = SystemStateDetector.IsDoNotDisturbActive();
+        var fullscreen = SystemStateDetector.IsFullscreenAppActive();
         var isCritical = notification.Priority >= NotificationPriority.Critical;
+        var suppressed = (doNotDisturb || fullscreen) && !isCritical;
 
-        Logger.Information("Notification received: tag={Tag} DND={DND} fullscreen={Fullscreen} critical={Critical}",
-            notification.Tag, suppression.IsDoNotDisturb, suppression.IsFullscreen, isCritical);
-
-        if (suppression.ShouldSuppressToast && !isCritical)
-        {
-            Logger.Information("Notification suppressed (DND={DND}, fullscreen={Fullscreen})",
-                suppression.IsDoNotDisturb, suppression.IsFullscreen);
-            return;
-        }
+        Logger.Information("Notification received: tag={Tag} DND={DND} fullscreen={Fullscreen} critical={Critical} suppressed={Suppressed}",
+            notification.Tag, doNotDisturb, fullscreen, isCritical, suppressed);
+        if (suppressed) return;
 
         var alert = !string.IsNullOrEmpty(notification.Tag)
             ? AppSettings.Instance.Alerts.Find(a => a.Id == notification.Tag)
             : null;
 
-        var willPlaySound = !suppression.ShouldSuppressSound || isCritical;
-        if (!willPlaySound)
-            Logger.Information("Sound suppressed by DND");
-
-        ShowNotification(notification, alert, playSound: willPlaySound, dismissalTag: notification.Tag);
+        ShowNotification(notification, alert, playSound: true, dismissalTag: notification.Tag);
     }
 
     public void ShowNotification(NotificationMessageEventArgs notification, BatteryAlert? alert,
