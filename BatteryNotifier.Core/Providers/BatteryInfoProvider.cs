@@ -1,5 +1,4 @@
 using BatteryNotifier.Core.Utils;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using BatteryNotifier.Core.Logger;

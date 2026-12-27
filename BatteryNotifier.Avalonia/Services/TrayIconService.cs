@@ -1,3 +1,4 @@
+using BatteryNotifier.Core.Utils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -118,7 +119,7 @@ internal sealed class TrayIconService : IDisposable
             try
             {
                 NotificationService.Instance.NotificationReceived += OnNotificationReceived;
-                _notificationManager = new NotificationManager(new SoundManager());
+                _notificationManager = new NotificationManager();
                 _displayService = new NotificationDisplayService();
                 _displayService.SetNotificationManager(_notificationManager);
 
@@ -262,7 +263,7 @@ internal sealed class TrayIconService : IDisposable
         }
     }
 
-    private byte[] LoadIconBytes()
+    private static byte[] LoadIconBytes()
     {
         try
         {
@@ -410,9 +411,9 @@ internal sealed class TrayIconService : IDisposable
 
             if (!mgr.IsInstalled)
             {
-                var result = await UpdateService.Instance.CheckForUpdateManualAsync();
+                var result = await UpdateService.Instance.CheckForUpdateManualAsync().ConfigureAwait(true);
                 if (result.Status == CheckStatus.UpdateAvailable && result.Release != null)
-                    PlatformHelper.OpenUrl(result.Release.HtmlUrl);
+                    ProcessRunner.Open(result.Release.HtmlUrl);
                 else if (result.Status == CheckStatus.UpToDate)
                     InlineNotificationManager.Instance.Show(
                         $"You're running the latest version ({Constants.ApplicationVersion}).",
@@ -424,7 +425,7 @@ internal sealed class TrayIconService : IDisposable
                 return;
             }
 
-            var updateInfo = await mgr.CheckForUpdatesAsync();
+            var updateInfo = await mgr.CheckForUpdatesAsync().ConfigureAwait(true);
             if (updateInfo == null)
             {
                 InlineNotificationManager.Instance.Show(
@@ -437,13 +438,13 @@ internal sealed class TrayIconService : IDisposable
                 $"Downloading BatteryNotifier {updateInfo.TargetFullRelease.Version}...",
                 InlineNotificationLevel.Info, durationMs: 30000);
 
-            await mgr.DownloadUpdatesAsync(updateInfo);
+            await mgr.DownloadUpdatesAsync(updateInfo).ConfigureAwait(true);
 
             InlineNotificationManager.Instance.Show(
                 $"BatteryNotifier {updateInfo.TargetFullRelease.Version} downloaded. Restarting...",
                 InlineNotificationLevel.Success, durationMs: 5000);
 
-            await Task.Delay(2000);
+            await Task.Delay(2000).ConfigureAwait(true);
 
             mgr.ApplyUpdatesAndRestart(updateInfo.TargetFullRelease);
         }

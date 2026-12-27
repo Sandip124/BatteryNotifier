@@ -1,0 +1,51 @@
+root = true
+
+[*.cs]
+# Unused code
+dotnet_diagnostic.IDE0005.severity = warning
+dotnet_diagnostic.IDE0051.severity = warning
+dotnet_diagnostic.IDE0052.severity = warning
+dotnet_diagnostic.IDE0060.severity = warning
+dotnet_diagnostic.CA1823.severity = warning
+
+# Rules for published libraries. Nobody outside this repository compiles against these projects.
+dotnet_diagnostic.CA1002.severity = none
+dotnet_diagnostic.CA1003.severity = none
+dotnet_diagnostic.CA1024.severity = none
+dotnet_diagnostic.CA1054.severity = none
+dotnet_diagnostic.CA1056.severity = none
+dotnet_diagnostic.CA1068.severity = none
+dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CA1710.severity = none
+dotnet_diagnostic.CA1721.severity = none
+dotnet_diagnostic.CA1819.severity = none
+dotnet_diagnostic.CA2227.severity = none
+
+# Nullable reference types already check this.
+dotnet_diagnostic.CA1062.severity = none
+
+# InvariantGlobalization is on, so every culture is the invariant one.
+dotnet_diagnostic.CA1305.severity = none
+
+# The lowercase text goes into file names, not comparisons.
+dotnet_diagnostic.CA1308.severity = none
+
+# An OS call can fail in ways this machine cannot show. The app logs the failure and keeps running.
+dotnet_diagnostic.CA1031.severity = none
+
+# The rule ignores an explicit UTF-8 marshalling attribute.
+dotnet_diagnostic.CA2101.severity = none
+
+[BatteryNotifier.Avalonia/**.cs]
+# Windows release their fields in OnClosed, and XAML creates the controls.
+dotnet_diagnostic.CA1001.severity = none
+dotnet_diagnostic.CA1812.severity = none
+
+[BatteryNotifier.Tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1307.severity = none
+dotnet_diagnostic.CA2007.severity = none
+
+# The owners of the banned APIs.
+[{BatteryNotifier.Core/Utils/ProcessRunner.cs,BatteryNotifier.Core/Managers/SoundManager.cs,BatteryNotifier.Core/Constants.cs,BatteryNotifier.Tests/TestDataDirectory.cs}]
+dotnet_diagnostic.RS0030.severity = none

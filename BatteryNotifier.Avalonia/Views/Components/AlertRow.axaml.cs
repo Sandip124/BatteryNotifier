@@ -33,7 +33,7 @@ public partial class AlertRow : UserControl
             string.IsNullOrWhiteSpace(vm.Label)
                 ? "This alert will be removed."
                 : $"“{vm.Label}” will be removed.",
-            "Remove");
+            "Remove").ConfigureAwait(true);
 
         (owner as MainWindow)?.ScheduleAutoHideCheck();
 
@@ -143,7 +143,7 @@ public partial class AlertRow : UserControl
 
                     pickerWindow.Closing += (_, _) => DismissBackdrop();
 
-                    var result = await pickerWindow.ShowLightDismiss(ownerWindow);
+                    var result = await pickerWindow.ShowLightDismiss(ownerWindow).ConfigureAwait(true);
                     ctx.SetOutput(result);
                 }
                 finally

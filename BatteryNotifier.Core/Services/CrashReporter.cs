@@ -196,7 +196,7 @@ public static class CrashReporter
             if (url.StartsWith(Constants.SourceRepositoryUrl, StringComparison.OrdinalIgnoreCase))
                 return url;
             // GitHub: a zero-width space stops a URL from becoming a link.
-            return url.Replace("://", ":/\u200B/");
+            return url.Replace("://", ":/\u200B/", StringComparison.Ordinal);
         });
 
         return text;

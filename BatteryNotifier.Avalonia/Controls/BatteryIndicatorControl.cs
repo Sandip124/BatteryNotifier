@@ -7,7 +7,7 @@ using static BatteryNotifier.Avalonia.Controls.Gradients;
 
 namespace BatteryNotifier.Avalonia.Controls;
 
-internal class BatteryIndicatorControl : Control
+internal sealed class BatteryIndicatorControl : Control
 {
     public static readonly StyledProperty<double> PercentageProperty =
         AvaloniaProperty.Register<BatteryIndicatorControl, double>(nameof(Percentage), 50);

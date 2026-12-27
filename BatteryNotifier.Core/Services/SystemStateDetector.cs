@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using BatteryNotifier.Core.Logger;
@@ -185,20 +184,7 @@ public static class SystemStateDetector
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
             return;
 
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = Constants.ResolveCommand("open"),
-                UseShellExecute = false
-            };
-            psi.ArgumentList.Add("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
-            using var p = Process.Start(psi);
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "Failed to open Accessibility settings");
-        }
+        ProcessRunner.Open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
     }
 
     private static bool IsLinuxDndActive()

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Models;
 using BatteryNotifier.Core.Providers;
@@ -32,7 +33,9 @@ public sealed class BatteryMonitorService : IDisposable
 
     private readonly ILogger _logger;
     private CancellationTokenSource? _cts;
-    private IDisposable? _powerEventWatcher;
+#if WINDOWS
+    private System.Management.ManagementEventWatcher? _powerEventWatcher;
+#endif
     private int _macNotifyToken = -1;
     private int _macNotifyFd = -1;
     private Thread? _macNotifyThread;
@@ -59,6 +62,7 @@ public sealed class BatteryMonitorService : IDisposable
         _ = RunBatteryLevelMonitorAsync(_cts.Token);
     }
 
+    [SupportedOSPlatform("windows")]
     private void InitializeWmiWatcher()
     {
 #if WINDOWS
@@ -81,6 +85,7 @@ public sealed class BatteryMonitorService : IDisposable
     }
 
 #if WINDOWS
+    [SupportedOSPlatform("windows")]
     private void OnWmiPowerEvent(object sender, System.Management.EventArrivedEventArgs e)
     {
         CheckBatteryAndPowerStatus(forceCheck: true);
@@ -353,22 +358,22 @@ public sealed class BatteryMonitorService : IDisposable
         _cts = null;
 
 #if WINDOWS
-        if (_powerEventWatcher is System.Management.ManagementEventWatcher wmiWatcher)
+        if (OperatingSystem.IsWindows() && _powerEventWatcher != null)
         {
-            wmiWatcher.EventArrived -= OnWmiPowerEvent;
+            _powerEventWatcher.EventArrived -= OnWmiPowerEvent;
+            _powerEventWatcher.Dispose();
+            _powerEventWatcher = null;
         }
 #endif
-        _powerEventWatcher?.Dispose();
-        _powerEventWatcher = null;
 
         if (_macNotifyToken >= 0)
         {
-            notify_cancel(_macNotifyToken);
+            _ = notify_cancel(_macNotifyToken);
             _macNotifyToken = -1;
         }
         if (_macNotifyFd >= 0)
         {
-            close(_macNotifyFd);
+            _ = close(_macNotifyFd);
             _macNotifyFd = -1;
         }
         // macOS: closing the file descriptor ends the blocking read.

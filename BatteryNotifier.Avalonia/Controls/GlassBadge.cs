@@ -7,7 +7,7 @@ using static BatteryNotifier.Avalonia.Controls.Gradients;
 
 namespace BatteryNotifier.Avalonia.Controls;
 
-internal class GlassBadge : Control
+internal sealed class GlassBadge : Control
 {
     public static readonly StyledProperty<string> TextProperty =
         AvaloniaProperty.Register<GlassBadge, string>(nameof(Text), "");

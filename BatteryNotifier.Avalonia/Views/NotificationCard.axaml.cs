@@ -99,7 +99,7 @@ public partial class NotificationCard : Window
             if (remaining <= 0)
             {
                 _progressTimer?.Stop();
-                Dismiss(userInitiated: false);
+                _ = Dismiss(userInitiated: false);
             }
         };
         _progressTimer.Start();
@@ -139,7 +139,7 @@ public partial class NotificationCard : Window
     }
 
     private void DismissButton_Click(object? sender,
-        global::Avalonia.Interactivity.RoutedEventArgs e) => Dismiss(userInitiated: true);
+        global::Avalonia.Interactivity.RoutedEventArgs e) => _ = Dismiss(userInitiated: true);
 
     private void Card_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -148,7 +148,7 @@ public partial class NotificationCard : Window
         if (_showTime != default && DateTime.UtcNow - _showTime < ClickSettleDelay) return;
 
         TrayIconService.ShowMainWindow();
-        Dismiss(userInitiated: true);
+        _ = Dismiss(userInitiated: true);
     }
 
     private void Card_PointerEntered(object? sender, PointerEventArgs e) =>

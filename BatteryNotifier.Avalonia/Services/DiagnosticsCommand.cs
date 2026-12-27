@@ -1,3 +1,4 @@
+using BatteryNotifier.Core.Utils;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -28,7 +29,7 @@ public static class DiagnosticsCommand
         {
             var window = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
             var path = SystemDiagnostics.WriteReport(DisplaysFrom(window), includeLiveState: true);
-            PlatformHelper.OpenUrl(Path.GetDirectoryName(path)!);
+            ProcessRunner.Open(Path.GetDirectoryName(path)!);
         }
         catch (Exception ex)
         {

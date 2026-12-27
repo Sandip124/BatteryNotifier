@@ -1,3 +1,4 @@
+using BatteryNotifier.Core.Utils;
 using System;
 using System.Threading.Tasks;
 using Avalonia;
@@ -137,7 +138,7 @@ public class App : Application
         }
     }
 
-    private static object BuildCrashDialogContent(string crashDetails)
+    private static StackPanel BuildCrashDialogContent(string crashDetails)
     {
         var panel = new StackPanel { Margin = new Thickness(20), Spacing = 12 };
 
@@ -181,24 +182,7 @@ public class App : Application
             var report = CrashReporter.BuildCrashReport(crashDetails);
             var path = CrashReporter.SaveReportToFile(report);
             if (!string.IsNullOrEmpty(path))
-            {
-                    var dir = System.IO.Path.GetDirectoryName(path)!;
-                    if (OperatingSystem.IsMacOS())
-                    {
-                        using var p = System.Diagnostics.Process.Start(
-                            new System.Diagnostics.ProcessStartInfo(Core.Constants.ResolveCommand("open")) { ArgumentList = { "-R", path } });
-                    }
-                    else if (OperatingSystem.IsWindows())
-                    {
-                        using var p = System.Diagnostics.Process.Start(
-                            new System.Diagnostics.ProcessStartInfo(Core.Constants.ResolveCommand("explorer")) { ArgumentList = { "/select,", path } });
-                    }
-                    else
-                    {
-                        using var p = System.Diagnostics.Process.Start(
-                            new System.Diagnostics.ProcessStartInfo(Core.Constants.ResolveCommand("xdg-open")) { ArgumentList = { dir } });
-                    }
-            }
+                ProcessRunner.ShowInFileManager(path);
             CloseParentWindow(s as Button);
         };
 

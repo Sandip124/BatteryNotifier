@@ -1,3 +1,4 @@
+using BatteryNotifier.Core.Utils;
 using System;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -56,7 +57,7 @@ public partial class AboutWindow : Window
                         UpdateStatusText.Text = $"Update available: v{result.Release.TagName?.TrimStart('v')}";
                         UpdateStatusText.Foreground = global::Avalonia.Media.Brushes.DodgerBlue;
                         UpdateStatusText.Cursor = new Cursor(StandardCursorType.Hand);
-                        UpdateStatusText.PointerPressed += (_, _) => Services.PlatformHelper.OpenUrl(result.Release.HtmlUrl);
+                        UpdateStatusText.PointerPressed += (_, _) => ProcessRunner.Open(result.Release.HtmlUrl);
                         break;
                     case CheckStatus.UpToDate:
                         UpdateStatusText.Text = "You're on the latest version";
@@ -94,6 +95,6 @@ public partial class AboutWindow : Window
 
     private static void OnViewSource(object? sender, RoutedEventArgs e)
     {
-        Services.PlatformHelper.OpenUrl(Constants.SourceRepositoryUrl);
+        ProcessRunner.Open(Constants.SourceRepositoryUrl);
     }
 }

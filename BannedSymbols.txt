@@ -1,0 +1,6 @@
+T:System.Diagnostics.ProcessStartInfo;Use ProcessRunner. It resolves the command to a system directory and stops a process that hangs.
+M:System.Diagnostics.Process.Start(System.String);Use ProcessRunner. It resolves the command to a system directory and stops a process that hangs.
+F:System.Environment.SpecialFolder.ApplicationData;Use Constants.AppDataDirectory. The tests redirect it, so they never touch the real settings.
+F:System.Environment.SpecialFolder.LocalApplicationData;Use Constants.AppDataDirectory. The tests redirect it, so they never touch the real settings.
+M:System.IO.Path.GetTempPath;Use Constants.AppTempDirectory.
+M:System.Threading.Thread.Sleep(System.Int32);Use await Task.Delay. Sleeping blocks a thread.

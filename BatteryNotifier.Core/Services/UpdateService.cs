@@ -53,7 +53,7 @@ public sealed class UpdateService : IDisposable
     {
         try
         {
-            var apiUrl = $"https://api.github.com/repos/{Constants.GitHubOwner}/{Constants.GitHubRepo}/releases/latest";
+            var apiUrl = new Uri($"https://api.github.com/repos/{Constants.GitHubOwner}/{Constants.GitHubRepo}/releases/latest");
             var response = await _httpClient.GetAsync(apiUrl, ct).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
@@ -201,10 +201,7 @@ public sealed class GitHubRelease
     public string Name { get; set; } = "";
 
     [JsonPropertyName("html_url")]
-// .NET: System.Text.Json fails on the Uri type here.
-#pragma warning disable CA1056
     public string HtmlUrl { get; set; } = "";
-#pragma warning restore CA1056
 }
 
 [JsonSerializable(typeof(GitHubRelease))]

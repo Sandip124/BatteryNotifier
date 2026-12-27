@@ -347,7 +347,7 @@ public class RangeSlider : Control
 
     private static double Lerp(double frac, double left, double right) => left + frac * (right - left);
 
-    private void DrawSegment(DrawingContext context, double leftX, double rightX, double trackTop,
+    private static void DrawSegment(DrawingContext context, double leftX, double rightX, double trackTop,
         double leftRadius, double rightRadius, Color color)
     {
         if (rightX <= leftX) return;

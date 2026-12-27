@@ -14,7 +14,7 @@ internal static class EncryptedSettingsImport
         var keyPath = Path.Combine(settingsDirectory, ".settings.key");
 #if WINDOWS
         // Compat: older Windows versions used the key file too. Later ones deleted it and used DPAPI.
-        if (!File.Exists(keyPath))
+        if (OperatingSystem.IsWindows() && !File.Exists(keyPath))
             return ProtectedData.Unprotect(file, null, DataProtectionScope.CurrentUser);
 #endif
         // Compat: the file holds the nonce, the tag, then the ciphertext.

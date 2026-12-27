@@ -178,7 +178,7 @@ public partial class SoundPickerWindow : Window
             confirmed = await ConfirmDialog.ShowAsync(this,
                 "Remove sound?",
                 $"“{item.DisplayName}” will be removed from your library.",
-                "Remove");
+                "Remove").ConfigureAwait(true);
         }
         finally
         {

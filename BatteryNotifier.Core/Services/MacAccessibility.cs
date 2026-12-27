@@ -37,7 +37,7 @@ internal static class MacAccessibility
     internal static bool IsFocusedWindowFullscreen()
     {
         var system = AXUIElementCreateSystemWide();
-        AXUIElementSetMessagingTimeout(system, MessagingTimeoutSeconds);
+        _ = AXUIElementSetMessagingTimeout(system, MessagingTimeoutSeconds);
         var app = CopyAttribute(system, "AXFocusedApplication");
         var window = app == 0 ? 0 : CopyAttribute(app, "AXFocusedWindow");
         try
@@ -130,7 +130,7 @@ internal static class MacAccessibility
         if (app == 0) return 0;
 
         var element = AXUIElementCreateApplication(objc_msgSend_int(app, sel_registerName("processIdentifier")));
-        AXUIElementSetMessagingTimeout(element, MessagingTimeoutSeconds);
+        _ = AXUIElementSetMessagingTimeout(element, MessagingTimeoutSeconds);
         return element;
     }
 

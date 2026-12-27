@@ -159,9 +159,8 @@ public partial class ScreenFlashOverlay : Window
 
         objc_msgSend_Bool(nsWindow, sel_registerName("setIgnoresMouseEvents:"), true);
 
-        const long collectionBehavior = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
-        objc_msgSend_IntPtr(nsWindow, sel_registerName("setCollectionBehavior:"),
-            unchecked((IntPtr)collectionBehavior));
+        const nint collectionBehavior = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
+        objc_msgSend_IntPtr(nsWindow, sel_registerName("setCollectionBehavior:"), collectionBehavior);
 
         objc_msgSend_IntPtr(nsWindow, sel_registerName("setSharingType:"), IntPtr.Zero);
 
@@ -207,7 +206,7 @@ public partial class ScreenFlashOverlay : Window
         const int WS_EX_LAYERED = 0x80000;
 
         int style = GetWindowLong(handle, GWL_EXSTYLE);
-        SetWindowLong(handle, GWL_EXSTYLE, style | WS_EX_LAYERED | WS_EX_TRANSPARENT);
+        _ = SetWindowLong(handle, GWL_EXSTYLE, style | WS_EX_LAYERED | WS_EX_TRANSPARENT);
 
         SetWindowDisplayAffinity(handle, 0x11);
     }
@@ -256,7 +255,7 @@ public partial class ScreenFlashOverlay : Window
         }
         finally
         {
-            XCloseDisplay(display);
+            _ = XCloseDisplay(display);
         }
     }
 }

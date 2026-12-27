@@ -7,7 +7,7 @@ using Avalonia.Styling;
 
 namespace BatteryNotifier.Avalonia.Controls;
 
-internal class SparklineControl : Control
+internal sealed class SparklineControl : Control
 {
     private static readonly Color ChargingDark = Color.FromRgb(66, 165, 245);
     private static readonly Color ChargingLight = Color.FromRgb(30, 136, 229);

@@ -1,6 +1,6 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reactive;
 using System.Threading;
 using System.Threading.Tasks;
@@ -403,6 +403,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         set => this.RaiseAndSetIfChanged(ref field, value);
     } = string.Empty;
     
+    [SuppressMessage("Usage", "CA2213", Justification = "The whole app shares this instance.")]
     private readonly InlineNotificationManager _inlineNotifications = InlineNotificationManager.Instance;
 
     public string InlineNotificationMessage => _inlineNotifications.Message;
@@ -438,12 +439,17 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             desktop.Shutdown();
     }
 
-    private async Task CheckForUpdates()
+    private CancellationToken CancelPreviousUpdateCheck()
     {
         _updateCheckCts?.Cancel();
         _updateCheckCts?.Dispose();
         _updateCheckCts = new CancellationTokenSource();
-        var ct = _updateCheckCts.Token;
+        return _updateCheckCts.Token;
+    }
+
+    private async Task CheckForUpdates()
+    {
+        var ct = CancelPreviousUpdateCheck();
 
         try
         {
@@ -454,7 +460,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 switch (result.Status)
                 {
                     case CheckStatus.UpdateAvailable when result.Release != null:
-                        Services.PlatformHelper.OpenUrl(result.Release.HtmlUrl);
+                        ProcessRunner.Open(result.Release.HtmlUrl);
                         break;
 
                     case CheckStatus.UpToDate:

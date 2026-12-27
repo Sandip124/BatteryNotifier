@@ -35,7 +35,7 @@ namespace BatteryNotifier.Core.Managers
         public async Task PlaySoundAsync(string? source, bool loop = false,
             int durationMs = DefaultPlayDurationMs, int volumePercent = 100, Action? onStarted = null)
         {
-            if (_disposed) throw new ObjectDisposedException(nameof(SoundManager));
+            ObjectDisposedException.ThrowIf(_disposed, this);
 
             var startedFired = 0;
             void FireStarted()
@@ -262,9 +262,9 @@ namespace BatteryNotifier.Core.Managers
             using var device = new WaveOutEvent { Volume = volumePercent / 100f };
             using var playbackDone = new ManualResetEventSlim(false);
 
-            WaveStream inputStream = loop ? new LoopStream(reader) : reader;
+            using var looped = loop ? new LoopStream(reader) : null;
 
-            device.Init(inputStream);
+            device.Init(looped ?? reader);
             device.PlaybackStopped += (_, _) =>
             {
                 try { playbackDone.Set(); } catch (ObjectDisposedException) { }
@@ -285,7 +285,6 @@ namespace BatteryNotifier.Core.Managers
                 device.Stop();
                 _naudioDevice = null;
                 _naudioReader = null;
-                if (loop) inputStream.Dispose();
             }
         }
 

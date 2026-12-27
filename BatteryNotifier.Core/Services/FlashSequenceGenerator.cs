@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Managers;
 using BatteryNotifier.Core.Models;
@@ -58,45 +57,10 @@ public static class FlashSequenceGenerator
         var dest = Path.Combine(cacheDir, Guid.NewGuid().ToString("N") + ".wav");
 
         bool ok = OperatingSystem.IsMacOS()
-            ? RunDecoder("afconvert", "-f", "WAVE", "-d", "LEI16", source, dest)
-            : RunDecoder("ffmpeg", "-y", "-loglevel", "error", "-i", source, "-ac", "1", "-ar", "22050", dest);
+            ? ProcessRunner.Succeeds(DecodeTimeoutMs, "afconvert", "-f", "WAVE", "-d", "LEI16", source, dest)
+            : ProcessRunner.Succeeds(DecodeTimeoutMs, "ffmpeg", "-y", "-loglevel", "error", "-i", source, "-ac", "1", "-ar", "22050", dest);
 
         return ok && File.Exists(dest) ? dest : null;
-    }
-
-    private static bool RunDecoder(string command, params string[] args)
-    {
-        try
-        {
-            using var process = new Process();
-            var psi = new ProcessStartInfo
-            {
-                FileName = Constants.ResolveCommand(command),
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            foreach (var arg in args)
-                psi.ArgumentList.Add(arg);
-            process.StartInfo = psi;
-            process.Start();
-
-            _ = process.StandardOutput.ReadToEndAsync();
-            _ = process.StandardError.ReadToEndAsync();
-
-            if (!process.WaitForExit(DecodeTimeoutMs))
-            {
-                if (!process.HasExited) process.Kill();
-                return false;
-            }
-            return process.ExitCode == 0;
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug(ex, "Audio decode command unavailable/failed: {Command}", command);
-            return false;
-        }
     }
 
     private static void TryDelete(string path)

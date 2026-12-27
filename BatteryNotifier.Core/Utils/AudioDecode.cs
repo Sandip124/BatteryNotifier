@@ -4,6 +4,8 @@ namespace BatteryNotifier.Core.Utils;
 
 public static class AudioDecode
 {
+    private const short ExtensibleFormat = unchecked((short)0xFFFE);
+
     public static IEnumerable<float> ReadWavMono(string path, out int sampleRate)
     {
         sampleRate = 0;
@@ -31,7 +33,11 @@ public static class AudioDecode
                 reader.ReadInt32();
                 reader.ReadInt16();
                 bitsPerSample = reader.ReadInt16();
-                if (chunkSize > 16) reader.ReadBytes(chunkSize - 16);
+                var extension = reader.ReadBytes(Math.Max(0, chunkSize - 16));
+
+                // WAV: an extensible header, which macOS afconvert writes, keeps the real format in its extension.
+                if (audioFormat == ExtensibleFormat && extension.Length >= 10)
+                    audioFormat = BitConverter.ToInt16(extension, 8);
             }
             else if (chunkId == "data")
             {
@@ -42,8 +48,8 @@ public static class AudioDecode
                 reader.ReadBytes(chunkSize);
             }
 
+            // WAV: chunks are padded to an even length.
             if ((chunkSize & 1) == 1 && fs.Position < fs.Length)
-                // WAV: chunks are padded to an even length.
                 reader.ReadByte();
         }
 

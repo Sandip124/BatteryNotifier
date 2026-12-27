@@ -2,15 +2,9 @@ using BatteryNotifier.Core.Services;
 
 namespace BatteryNotifier.Core.Managers
 {
-    public class NotificationManager : IDisposable
+    public sealed class NotificationManager : IDisposable
     {
-        private readonly SoundManager _soundManager;
-        private bool _disposed;
-
-        public NotificationManager(SoundManager soundManager)
-        {
-            _soundManager = soundManager;
-        }
+        private readonly SoundManager _soundManager = new();
 
         public async Task PlayAlertSoundAsync(NotificationMessageEventArgs notification, Action onSoundStarted)
         {
@@ -30,19 +24,6 @@ namespace BatteryNotifier.Core.Managers
 
         public void StopSound() => _soundManager.StopSound();
 
-        public void Dispose()
-        {
-            Dispose(true);
-            GC.SuppressFinalize(this);
-        }
-
-        protected virtual void Dispose(bool disposing)
-        {
-            if (!_disposed && disposing)
-            {
-                _soundManager?.StopSound();
-                _disposed = true;
-            }
-        }
+        public void Dispose() => _soundManager.Dispose();
     }
 }

@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Reactive;
 using System.Reactive.Linq;
-using Avalonia;
 using Avalonia.Media;
 using Avalonia.Threading;
 using BatteryNotifier.Avalonia.Services;

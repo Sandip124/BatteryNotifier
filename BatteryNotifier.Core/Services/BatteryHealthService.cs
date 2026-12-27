@@ -1,6 +1,7 @@
 using System.Globalization;
 #if WINDOWS
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 #endif
 using System.Text.RegularExpressions;
 using BatteryNotifier.Core.Logger;
@@ -282,6 +283,7 @@ public sealed class BatteryHealthService : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseHandle(IntPtr hObject);
 
+    [SupportedOSPlatform("windows")]
     private static BatteryHealthInfo FetchWindowsHealth()
     {
         var info = new BatteryHealthInfo();
@@ -446,6 +448,7 @@ public sealed class BatteryHealthService : IDisposable
     }
 
     // Windows: some battery drivers reject the IOCTL.
+    [SupportedOSPlatform("windows")]
     private static void FetchViaWmi(BatteryHealthInfo info)
     {
         using var searcher = new System.Management.ManagementObjectSearcher("root\\WMI",

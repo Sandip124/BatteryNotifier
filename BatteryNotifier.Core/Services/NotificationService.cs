@@ -158,9 +158,7 @@ public sealed class NotificationService : IDisposable
     }
 }
 
-#pragma warning disable CA1710
 public sealed class NotificationMessageEventArgs : EventArgs
-#pragma warning restore CA1710
 {
     public string Message { get; set; } = string.Empty;
     public string? Tag { get; set; }

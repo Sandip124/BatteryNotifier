@@ -118,7 +118,7 @@ public sealed class FlashSequenceLibrary
         }
     }
 
-    private const string CacheVersion = "v4";
+    private const string CacheVersion = "v5";
 
     private static string ComputeSignature(string settingsValue)
     {

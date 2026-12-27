@@ -24,7 +24,7 @@ public static class Constants
         if (string.IsNullOrEmpty(version))
             return "0.0.0";
 
-        var plusIndex = version.IndexOf('+');
+        var plusIndex = version.IndexOf('+', StringComparison.Ordinal);
         return plusIndex >= 0 ? version[..plusIndex] : version;
     }
 

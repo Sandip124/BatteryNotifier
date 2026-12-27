@@ -1,32 +1,9 @@
 using System;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
-using BatteryNotifier.Core;
 
 namespace BatteryNotifier.Avalonia.Services;
 
 internal static class PlatformHelper
 {
-    public static void OpenUrl(string url)
-    {
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-        {
-            var psi = new ProcessStartInfo(Constants.ResolveCommand("open")) { UseShellExecute = false };
-            psi.ArgumentList.Add(url);
-            using var p = Process.Start(psi);
-        }
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            using var p = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        }
-        else
-        {
-            var psi = new ProcessStartInfo(Constants.ResolveCommand("xdg-open")) { UseShellExecute = false };
-            psi.ArgumentList.Add(url);
-            using var p = Process.Start(psi);
-        }
-    }
-
     public static string SanitizeExternalText(string input, int maxLength = 100)
     {
         if (string.IsNullOrEmpty(input)) return string.Empty;

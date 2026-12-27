@@ -6,11 +6,6 @@
         <Nullable>enable</Nullable>
         <LangVersion>latestmajor</LangVersion>
 
-        <!-- Security hardening -->
-        <EnableNETAnalyzers>true</EnableNETAnalyzers>
-        <AnalysisLevel>latest-all</AnalysisLevel>
-        <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-
         <!-- Mark assembly as trim-compatible -->
         <IsTrimmable>true</IsTrimmable>
     </PropertyGroup>

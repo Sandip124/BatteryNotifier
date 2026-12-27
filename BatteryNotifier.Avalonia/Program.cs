@@ -6,7 +6,6 @@ using Avalonia;
 using ReactiveUI.Avalonia;
 using BatteryNotifier.Core.Logger;
 using BatteryNotifier.Core.Services;
-using ReactiveUI;
 using Velopack;
 
 namespace BatteryNotifier.Avalonia;
@@ -32,7 +31,7 @@ sealed class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
             BatteryNotifierAppLogger.Fatal(
-                e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject?.ToString()),
+                e.ExceptionObject as Exception ?? new InvalidOperationException(e.ExceptionObject?.ToString()),
                 "Unhandled AppDomain exception (terminating: {IsTerminating})", e.IsTerminating);
             CrashReporter.WriteCrashMarker(e.ExceptionObject as Exception);
             BatteryNotifierLoggerConfig.ShutdownLogger();
