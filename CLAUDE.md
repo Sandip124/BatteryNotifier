@@ -4,75 +4,41 @@ Cross-platform battery monitoring app built with **Avalonia UI** and **.NET 10**
 
 ---
 
+## How we write code here
+
+**The code is the memory.** Every agent and every person copies the patterns already in this repo, so
+bad code left in place spreads. These rules come from [pstack](https://github.com/cursor/plugins/tree/main/pstack)
+by Lauren Tan (@poteto). `.claude/settings.json` enables that plugin for this repo. Start larger work
+with `/pstack:poteto-mode`.
+
+1. **Subtract before you add.** Delete dead code first, then make the smallest change that solves the problem.
+2. **Fix the root cause.** Upgrading the renderer fixed the idle CPU. A workaround for it would have stayed forever.
+3. **One owner per fact.** Derive state instead of syncing two fields. `EfficiencyModeService` computes its
+   mode from two facts, where a flag and a counter used to drift apart.
+4. **No layer without a second user.** Inline wrappers that only forward, and options nobody sets.
+5. **Validate at the edge** (settings file, imported sounds, subprocess output). Trust the types inside.
+6. **Prove it in the running app.** For speed, report before, after and the spread of several runs.
+7. **Test behavior.** A test that passes whether or not the code works is worse than none.
+8. **Turn a repeated mistake into a check**, not a paragraph. `RepositoryDocsTests` fails when this file
+   names a source file that does not exist. `TestDataDirectory` keeps tests away from real settings.
+9. **Comment only the reason** the code cannot show, such as an OS quirk.
+
+Windows is the main platform. Code in `#if WINDOWS` is not compiled on a Mac by default, so build with
+`-p:IsWindowsTarget=true` before you commit a change to it.
+
+---
+
 ## Solution Structure
 
-```
-BatteryNotifier/
-├── BatteryNotifier.sln
-├── BatteryNotifier.Core/          # Platform-agnostic logic (net10.0)
-│   ├── Constants.cs
-│   ├── Logger/
-│   │   ├── BatteryNotifierLogger.cs
-│   │   └── BatteryNotifierLoggerConfig.cs
-│   ├── Managers/
-│   │   ├── BuiltInSounds.cs         # Generates WAV notification tones at runtime
-│   │   ├── CustomSoundsLibrary.cs   # User-imported custom sound library
-│   │   ├── NotificationManager.cs   # Plays the sound of the alert that fired
-│   │   └── SoundManager.cs          # Cross-platform audio playback
-│   ├── Providers/
-│   │   └── BatteryInfoProvider.cs   # GetSystemPowerStatus / pmset / sysfs
-│   ├── Services/
-│   │   ├── AlertEvaluationService.cs # "When to (re)notify" brain: entry / rapid drop / severity-capped backoff / engagement
-│   │   ├── AppSettings.cs           # Encrypted settings singleton (DPAPI / AES-GCM)
-│   │   ├── BatteryMonitorService.cs # WMI/Darwin power events + slow safety poll
-│   │   ├── MacAccessibility.cs      # Native Focus-item and fullscreen queries (macOS)
-│   │   ├── NotificationService.cs   # Delivery pipe: pause, 2s dedup
-│   │   ├── NotificationTemplates.cs # Level-aware + escalation-aware message templates
-│   │   ├── SettingsEncryption.cs    # AES-GCM encrypt/decrypt for settings at rest
-│   │   ├── StartupManager.cs        # Cross-platform launch at startup
-│   │   └── SystemStateDetector.cs   # DND / fullscreen detection (all platforms)
-│   ├── Store/
-│   │   └── BatteryManagerStore.cs   # Shared battery state (singleton)
-│   └── Utils/
-│       ├── Debouncer.cs
-│       └── ProcessRunner.cs         # Shared subprocess runner (ArgumentList, timeout, bounded output)
-│
-├── BatteryNotifier.Avalonia/      # Avalonia UI app (net10.0)
-│   ├── Assets/
-│   │   ├── Images, icon
-│   │   └── Sounds/                # Bundled "Editor's Choice" sound files
-│   ├── Services/
-│   │   ├── BundledSounds.cs         # Editor's Choice sounds from Assets/Sounds/
-│   │   ├── NotificationDisplayService.cs   # Full notification pipeline (DND, display, sound)
-│   │   ├── NotificationPlatformService.cs  # Native OS toast (osascript/powershell/notify-send)
-│   │   ├── PlatformHelper.cs        # Cross-platform URL opening + text sanitization
-│   │   └── TrayIconService.cs       # System tray icon + menu + window management
-│   ├── ViewModels/
-│   │   ├── ViewModelBase.cs
-│   │   ├── MainWindowViewModel.cs   # Hosts CurrentView, battery data, navigation, DND monitor
-│   │   ├── HealthDashboardViewModel.cs  # Battery health for bottom sheet
-│   │   ├── SettingsViewModel.cs     # All settings with auto-save + SoundOption model
-│   │   ├── SoundPickerViewModel.cs  # Sound picker with built-in, bundled, and custom groups
-│   │   └── BatteryNotificationSectionViewModel.cs  # Reusable notification config section
-│   ├── Views/
-│   │   ├── MainWindow.axaml/.cs
-│   │   ├── SettingsView.axaml/.cs
-│   │   ├── AboutWindow.axaml/.cs    # Standalone about window (auto update check)
-│   │   ├── SoundPickerWindow.axaml/.cs  # Sound selection modal
-│   │   └── Components/
-│   │       └── BatteryNotificationSection.axaml/.cs  # Reusable notification UI component
-│   ├── App.axaml/.cs                # Theme init + tray setup + startup behaviour
-│   ├── Program.cs
-│   └── ViewLocator.cs
-│
-└── BatteryNotifier.Tests/         # xUnit tests (net10.0)
-    ├── AppSettingsTests.cs
-    ├── BatteryManagerStoreTests.cs
-    ├── DebouncerTests.cs
-    ├── NotificationMessageTests.cs
-    ├── NotificationServiceTests.cs
-    └── NotificationTemplatesTests.cs
-```
+| Folder | Holds |
+|---|---|
+| `BatteryNotifier.Core/Services` | Monitoring, alert decisions, notifications, settings, health, updates, startup |
+| `BatteryNotifier.Core/Providers`, `Store` | Reading the battery on each OS, and the shared battery state |
+| `BatteryNotifier.Core/Managers` | Sounds: synthesis, custom library, playback |
+| `BatteryNotifier.Avalonia/Services` | Tray icon, notification card and screen flash, macOS status item |
+| `BatteryNotifier.Avalonia/ViewModels`, `Views` | Main window, settings, sound picker, about, notification card |
+| `BatteryNotifier.Avalonia/Controls` | Hand-drawn controls. Shared gradients are in `Gradients.cs` |
+| `BatteryNotifier.Tests` | xUnit tests |
 
 ---
 
@@ -105,7 +71,7 @@ dotnet publish BatteryNotifier.Avalonia/BatteryNotifier.Avalonia.csproj -c Relea
 | Audio (macOS) | `afplay` via `Process` (ArgumentList) |
 | Audio (Linux) | `paplay` / `aplay` via `Process` (ArgumentList) |
 | Logging | Serilog (Console + File + Debug sinks) |
-| Settings | `System.Text.Json` → encrypted at rest (DPAPI on Windows, AES-256-GCM on macOS/Linux) |
+| Settings | Plain JSON through generated `System.Text.Json` code |
 | Battery Info | `GetSystemPowerStatus` + WMI `Win32_PowerManagementEvent` (Windows), `pmset` + Darwin notify (macOS), sysfs (Linux) |
 | Publishing | Native AOT on macOS; trimmed JIT build on Windows (WMI does not support AOT) and Linux |
 
@@ -182,7 +148,9 @@ Alerts are **not** just edge-triggered; while the battery stays inside an alert'
 ### Settings Flow
 
 `AppSettings.Instance` is a thread-safe singleton loaded on first access.
-Settings are encrypted at rest via `SettingsEncryption` (DPAPI on Windows, AES-256-GCM on macOS/Linux).
+The file is plain JSON, written to a `.tmp` file and then moved into place. An unreadable file resets to defaults.
+`EncryptedSettingsImport` reads the encrypted file of 4.2.1 and earlier once. Delete it, and the
+`ProtectedData` package, when those versions are out of use.
 All ViewModel property setters call `_settings.Save()` immediately (or throttled 500 ms for sliders).
 
 ### Theme
@@ -205,12 +173,24 @@ Sound picker groups: Full Battery — Calm, Low Battery — Warning, General, Ed
 
 ### Sound Picker (ReactiveUI Interaction pattern)
 
-`BatteryNotificationSectionViewModel` exposes:
+`AlertRowViewModel` exposes:
 ```csharp
 public Interaction<(string? SettingsValue, string Title), SoundPickerItem?> OpenSoundPickerInteraction { get; }
 ```
 
-`BatteryNotificationSection.axaml.cs` registers the handler in `OnDataContextChanged`, creating a `SoundPickerWindow` shown via `ShowLightDismiss()`.
+`AlertRow.axaml.cs` registers the handler in `OnDataContextChanged`, creating a `SoundPickerWindow` shown via `ShowLightDismiss()`.
+
+### Screen flash
+
+`FlashSequenceGenerator` turns a sound into a loudness curve with 20 samples a second, and
+`FlashSequenceLibrary` caches it on disk. `ScreenFlashOverlay` draws the glow from one 30 fps timer that
+looks up the curve at the elapsed time. Do not set `Opacity` on the glow: the renderer then draws the
+whole screen into a second buffer on each frame.
+
+### Efficiency mode
+
+`EfficiencyModeService` lowers the process priority while no window and no notification is on screen
+(EcoQoS on Windows, nice on Linux). On macOS, App Nap does this, and the battery timers still fire on time.
 
 ### DND / Fullscreen Suppression
 
@@ -234,16 +214,9 @@ Suppression rules: DND suppresses toast + sound. Fullscreen suppresses toast onl
 
 Stored at: `%AppData%/BatteryNotifier/appsettings.json` (Windows) / `~/.config/BatteryNotifier/` (Linux) / `~/Library/Application Support/BatteryNotifier/` (macOS)
 
-Encrypted at rest. Windows uses DPAPI (OS-managed, tied to user account). macOS/Linux use AES-256-GCM with key in `.settings.key` (chmod 600). Plaintext legacy files are auto-migrated on first load.
-
 | Property | Default | Description |
 |---|---|---|
-| `FullBatteryNotification` | `true` | Enable full battery notification |
-| `LowBatteryNotification` | `true` | Enable low battery notification |
-| `FullBatteryNotificationValue` | `96` | Threshold % to trigger full battery alert |
-| `LowBatteryNotificationValue` | `25` | Threshold % to trigger low battery alert |
-| `FullBatteryNotificationMusic` | `builtin:Harp` | Sound (`builtin:Name`, `bundled:File`, `custom:File`, or absolute path) |
-| `LowBatteryNotificationMusic` | `builtin:Klaxon` | Sound (`builtin:Name`, `bundled:File`, `custom:File`, or absolute path) |
+| `Alerts` | Full 80–100, Low 0–25 | Alerts, each with a range, label, sound (`builtin:Name`, `bundled:File`, `custom:File` or absolute path) and flash color |
 | `StartMinimized` | `true` | Hide to tray on launch |
 | `AlertVolume` | `100` | Alert sound volume 0–100 (0 = muted, no sound played) |
 | `AcAlerts` | `true` | Re-fire alerts on charger plug/unplug (global) |
@@ -252,6 +225,8 @@ Encrypted at rest. Windows uses DPAPI (OS-managed, tied to user account). macOS/
 | `ThemeMode` | `System` | `System` / `Light` / `Dark` |
 | `LaunchAtStartup` | `true` | Register in OS startup mechanism |
 | `AppId` | `Guid` | Unique app identity |
+
+The `FullBattery…` and `LowBattery…` properties exist only to read the version 1 file of 4.0.x.
 
 ---
 
@@ -276,29 +251,13 @@ User picks file (StorageProvider / Import Sound)
       ✓ ArgumentList (not Arguments string) for subprocess calls
 ```
 
-### Settings Encryption
-
-- **Windows**: DPAPI (`ProtectedData`) — OS-managed encryption tied to user account, no key file needed
-- **macOS/Linux**: AES-256-GCM authenticated encryption (tamper-evident)
-- File format: `[12-byte nonce][16-byte tag][ciphertext]`
-- Key in `.settings.key` with restrictive OS permissions (chmod 600 / NTFS ACL)
-- `CryptographicException` on tamper → reset to defaults
-- Atomic write via `.tmp` + `File.Move(overwrite: true)`
-
-### Subprocess Security (ProcessRunner, SoundManager, NotificationPlatformService)
+### Subprocess Security (ProcessRunner, SoundManager)
 
 - **ArgumentList** (not Arguments string) for all subprocess calls — prevents argument injection
 - **Bounded output** — at most 32K characters of stdout are used
 - **Enforced timeout** — `ProcessRunner` kills a process whose output has not finished after 5s
 - **Input validation** — e.g. xdotool window ID validated as numeric before passing to xprop
-- **Stdin-based scripts** — PowerShell/osascript receive scripts via stdin, not command-line args
 - **No `org.gnome.Shell.Eval`** — uses read-only D-Bus queries instead of JS eval in compositor
-
-### Notification Sanitization (NotificationPlatformService)
-
-- macOS: `SanitizeForAppleScript()` escapes `\`, `"`, newlines
-- Windows: `SanitizeForPowerShell()` strips `$`, backtick; `SanitizeForXml()` escapes `&<>'`
-- Linux: `SanitizePlainText()` strips all control characters
 
 ---
 
@@ -329,10 +288,6 @@ Dispatcher.UIThread.Post(RefreshBatteryStatus);
 <TextBlock Text="{Binding BatteryPercentage, StringFormat='{}{0:F0}%'}" />
 ```
 
-### Reusable component pattern
-```xml
-<components:BatteryNotificationSection DataContext="{Binding FullBatterySection}" />
-```
 
 ### Smooth image rendering
 ```xml

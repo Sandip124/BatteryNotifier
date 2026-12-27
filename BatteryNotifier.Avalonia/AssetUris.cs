@@ -15,6 +15,5 @@ internal static class AssetUris
 
     public static readonly Uri MenuBarIconMono = new($"{Base}/battery-notifier-menubar.png");
 
-    public static Uri ForAsset(string fileName) => new($"{Base}/{fileName}");
     public static Uri ForSound(string fileName) => new($"{Base}/Sounds/{fileName}");
 }

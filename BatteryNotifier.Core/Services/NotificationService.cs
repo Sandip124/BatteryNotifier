@@ -25,7 +25,7 @@ public sealed class NotificationService : IDisposable
     private Timer? _flushTimer;
     private readonly object _flushTimerLock = new object();
 
-    private TimeSpan ThrottleInterval { get; set; } = TimeSpan.FromSeconds(2);
+    internal TimeSpan ThrottleInterval { get; set; } = TimeSpan.FromSeconds(2);
 
     private readonly object _lastNotificationTimeLock = new object();
     private DateTime _lastNotificationTime = DateTime.MinValue;
@@ -154,11 +154,6 @@ public sealed class NotificationService : IDisposable
 
             _pendingNotifications.Clear();
         }
-    }
-
-    public void SetThrottleInterval(TimeSpan interval)
-    {
-        ThrottleInterval = interval;
     }
 
     public void ClearPendingNotifications()

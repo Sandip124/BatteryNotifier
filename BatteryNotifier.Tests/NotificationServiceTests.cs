@@ -11,7 +11,7 @@ public class NotificationServiceTests
         svc.ClearPendingNotifications();
         svc.ResetAllTrackers();
         // Disable throttling by default so tests aren't affected by _lastNotificationTime
-        svc.SetThrottleInterval(TimeSpan.Zero);
+        svc.ThrottleInterval = TimeSpan.Zero;
         return svc;
     }
 
@@ -71,7 +71,7 @@ public class NotificationServiceTests
         });
 
         // Now set throttle high so next notifications are pending
-        svc.SetThrottleInterval(TimeSpan.FromMinutes(10));
+        svc.ThrottleInterval = TimeSpan.FromMinutes(10);
 
         svc.PublishNotification(new NotificationMessageEventArgs
         {
@@ -111,7 +111,7 @@ public class NotificationServiceTests
         // isn't delivered after the state it referred to changed.
         var svc = CreateService();
         svc.PublishNotification(new NotificationMessageEventArgs { Message = "Initial", Tag = "Init" });
-        svc.SetThrottleInterval(TimeSpan.FromMinutes(10));
+        svc.ThrottleInterval = TimeSpan.FromMinutes(10);
         svc.PublishNotification(new NotificationMessageEventArgs { Message = "Unplug charger", Tag = "Full" });
 
         int receivedCount = 0;
